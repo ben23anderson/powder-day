@@ -1,6 +1,7 @@
 // Things you can see: buildings, lifts, chairs, skiers, cars and snowcats, all built from simple shapes.
 import * as T from '../vendor/three.js';
 import { rng } from './terrain.js';
+import { BUILDINGS } from './data.js';
 
 const SNOW = '#eef3f8', TIMBER = '#7a4f33', DARK = '#3b2a20', STONE = '#6f6c6a', PLASTER = '#d9cdbb', STEEL = '#59656e', GLASS = '#24343f';
 
@@ -67,14 +68,18 @@ const SHELLS = {
     o.body.push(box(36, 0.5, 12, DARK, 0, 0.5, 13)); o.glass.push(prism(0.3, 5, 11, GLASS, 0, 8, 12.3, Math.PI / 2), box(12, 4, 0.3, GLASS, 0, 2, 12.2));
   },
   chalet(o) { wing(o, 13, 10, 2, 0, 0, 0, TIMBER); o.body.push(box(1.6, 11, 1.6, STONE, 4, 0, -2), box(11, 0.4, 3, DARK, 0, 0.5, 6.4)); },
+  rack(o) { for (const z of [-3, 0, 3]) rail(o, 0, z, 15); },
   parking(o) { o.body.push(box(4, 3, 6, TIMBER, -53, 0, 0), box(4.8, 0.6, 6.8, SNOW, -53, 3, 0)); }
 };
+/** @private A bar on posts for skis to lean against. */
+function rail(o, x, z, long) { o.body.push(box(long, 0.35, 0.35, TIMBER, x, 2, z)); for (const s of [-0.48, 0, 0.48]) o.body.push(box(0.35, 2.2, 0.35, TIMBER, x + long * s, 0, z)); }
 const shellCache = {};
 
 export function buildingModel(type) {
   if (!shellCache[type]) {
     const o = { body: [], glass: [] };
     SHELLS[type](o);
+    if (BUILDINGS[type]?.rack && type !== 'rack') rail(o, 10, BUILDINGS[type].r * 0.7 + 2, 9);
     shellCache[type] = { body: T.mergeGeometries(o.body), glass: o.glass.length && T.mergeGeometries(o.glass) };
   }
   const g = new T.Group(), { body, glass } = shellCache[type];
@@ -83,15 +88,10 @@ export function buildingModel(type) {
   return g;
 }
 
-// Plaza furniture: a fire pit, ski racks and flags. The racks fill the space between lodge and lifts.
+// Plaza furniture: a fire pit and flags.
 export function plazaModel(ground) {
-  const p = [box(6, 0.9, 6, STONE, 0, 0, 0, 0.4), box(4.4, 0.3, 4.4, '#2a1a12', 0, 0.8, 0, 0.4)], rnd = rng(8);
+  const p = [box(6, 0.9, 6, STONE, 0, 0, 0, 0.4), box(4.4, 0.3, 4.4, '#2a1a12', 0, 0.8, 0, 0.4)];
   for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; p.push(box(4, 0.9, 1.2, TIMBER, Math.sin(a) * 8.5, 0, Math.cos(a) * 8.5, a)); }
-  for (let r = 0; r < 7; r++) {
-    const x = -46 + r * 15, z = -30 + Math.abs(r - 3) * 3;
-    p.push(box(9, 0.25, 0.25, TIMBER, x, 1.6, z), box(0.3, 1.8, 0.3, TIMBER, x - 4.4, 0, z), box(0.3, 1.8, 0.3, TIMBER, x + 4.4, 0, z));
-    for (let i = 0; i < 9; i++) p.push(box(0.35, 3.1, 0.12, JACKETS[(rnd() * JACKETS.length) | 0], x - 4 + i, 0, z + 0.3));
-  }
   for (let i = 0; i < 6; i++) { const x = -50 + i * 20; p.push(box(0.3, 13, 0.3, STEEL, x, 0, 34), box(0.15, 4.5, 2.2, i % 2 ? '#d93f12' : '#123f36', x, 8, 35.2)); }
   const g = new T.Group(), body = new T.Mesh(T.mergeGeometries(p), solid);
   body.castShadow = body.receiveShadow = true;
@@ -154,14 +154,21 @@ export const FLEET = 1100;           // most skier figures drawn at once
 
 // Skiers are drawn about twice life size so you can read them from across the valley. Colours are set as they are drawn.
 export function skierMesh() {
-  // About 40 triangles each: a jacket, a helmet and a pair of skis.
+  // About 30 triangles each: a jacket and a helmet. Skis are drawn on their own, because guests leave them at racks.
   const g = T.mergeGeometries([
-    part(new T.CylinderGeometry(0.62, 0.42, 2.9, 5), '#ffffff', 0, 1.6, 0), part(new T.OctahedronGeometry(0.55), '#2a3238', 0, 3.5, 0.1),
-    box(1.1, 0.14, 4, '#30383e', 0, 0.05, 0.2)
+    part(new T.CylinderGeometry(0.62, 0.42, 2.9, 5), '#ffffff', 0, 1.6, 0), part(new T.OctahedronGeometry(0.55), '#2a3238', 0, 3.5, 0.1)
   ]);
   const m = new T.InstancedMesh(g, solid, FLEET);
   m.instanceColor = new T.InstancedBufferAttribute(new Float32Array(FLEET * 3), 3);
   m.castShadow = true; m.frustumCulled = false;
+  return m;
+}
+
+export const SKIS = FLEET + 900;
+export function skiMesh() {
+  const m = new T.InstancedMesh(box(1.1, 0.14, 4, '#ffffff', 0, 0.05, 0.2), solid, SKIS);
+  m.instanceColor = new T.InstancedBufferAttribute(new Float32Array(SKIS * 3), 3);
+  m.frustumCulled = false;
   return m;
 }
 

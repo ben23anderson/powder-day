@@ -2,10 +2,10 @@
 import * as T from '../vendor/three.js';
 import { terrain, generate, heightAt, curve, clamp, lerp } from './terrain.js';
 import { view, setupScene, buildGround, updateSky, pickGround } from './scene.js';
-import { skierMesh, catModel, buildingModel, windows } from './models.js';
+import { skierMesh, skiMesh, catModel, buildingModel, windows } from './models.js';
 import { state, loadResort, loadSaved, saved, save, rebuild, openTrails } from './resort.js';
 import { ribbon, ring, wipe } from './draw.js';
-import { past, setupEdit, forget, change, undo, redo, liftPrice, trailPrice, siteProblem, liftProblem, trailFacts, trailRibbon, snapTop, makeGrips, placeGrips, sketchGrip, cancelDrag, dragging, removeBend, begin, commit, strokeStart, strokeAt, strokeEnd } from './edit.js';
+import { past, setupEdit, forget, change, undo, redo, liftPrice, trailPrice, siteProblem, liftProblem, trailFacts, trailRibbon, snapTop, makeGrips, placeGrips, sketchGrip, cancelDrag, dragging, removeBend, keepPath, begin, commit, strokeStart, strokeAt, strokeEnd } from './edit.js';
 import { FEATS, newFeat, drawPark, featSpot, span, studyPark } from './park.js';
 import { crowd, stepCrowd, drawCrowd, sendRider, onHill, FIG } from './skiers.js';
 import { openDay, stepEconomy, closeDay, nextMorning, priceMood } from './economy.js';
@@ -15,7 +15,7 @@ import { paintLens, conditionName } from './lenses.js';
 
 const TRAIL_NAMES = ['Cornice', 'Backlight', 'Cold Smoke', 'Tumbleweed', 'Ptarmigan', 'Second Cup', 'Lost Glove', 'Moose Drool', 'Afterglow', 'Switchback', 'Ghost Pine', 'Last Call'];
 const LIFT_NAMES = ['Ridgeline', 'Alpenglow', 'Bluebird', 'North Star', 'Cascade', 'Lookout'];
-let skiers, cats = [], sketch, clock = 0, uiClock = 0, windowPower = 0;
+let skiers, skis, cats = [], sketch, clock = 0, uiClock = 0, windowPower = 0;
 
 // ------------------------------------------------------------ time
 /** @private */
@@ -35,7 +35,7 @@ function frame() {
   const night = updateSky(state.hour, cloud, state.weather === 'snow', clock, dt);
   windowPower = night * 2.4 + 0.02;
   windows.emissiveIntensity = windowPower;
-  drawCrowd(skiers, ui.lens === 'mood');
+  drawCrowd(skiers, skis, ui.lens === 'mood');
   view.cars.count = Math.round(view.cars.userData.bays * clamp(onHill() / Math.max(1, view.cars.userData.bays * 7), 0, 1));
   moveCamera(dt);
   view.renderer.render(view.scene, view.camera);
@@ -178,6 +178,7 @@ function drawRibbons() {
   wipe(view.ribbons);
   const p = ui.pick, mark = '#ff7a45';
   if (p?.kind === 'trails') view.ribbons.add(ribbon(p.item.line, p.item.width * 0.5, () => mark));
+  if (p?.kind === 'paths') view.ribbons.add(ribbon(p.item.line, p.item.width, () => mark));
   if (p?.kind === 'lifts') view.ribbons.add(ribbon(curve([[p.item.x0, p.item.z0], [p.item.x1, p.item.z1]]), 9, () => mark));
   if (p?.kind === 'buildings' && ui.tool === 'look') view.ribbons.add(ribbon(ring(p.item, BUILDINGS[p.item.type].r), 3, () => mark));
   if (ui.park && ui.feat == null) view.ribbons.add(ribbon(ui.park.line, 1.5, () => mark));
@@ -232,11 +233,15 @@ function lookFeat() {
   drawRibbons();
 }
 
+/** @private Enough points to redraw a path the way it looks now. */
+const pathPoints = (line) => line.filter((_, i) => i === 0 || i === line.length - 1 || i % 6 === 3);
+
 /** @private Carry out a change to the hill. Skiers keep skiing, so remember how many are on each run. */
 function reshape() {
   for (const t of state.trails) t.kept = t.count || 0;
   rebuild();
   for (const t of state.trails) t.count = t.kept;
+  if (ui.pick?.kind === 'paths') { const item = state.paths.find((q) => q.kept && q.kept === ui.pick.item.kept); ui.pick = item ? { kind: 'paths', item } : null; }
   if (ui.pick && !state[ui.pick.kind].includes(ui.pick.item)) ui.pick = null;
   makeLabels(); makeGrips(); if (ui.park && !state.trails.includes(ui.park)) setTool('look'); if (ui.tool === 'look') drawTray(); else drawSketch(); paintLens(ui.lens); drawTop(); drawPanel(); save();
 }
@@ -318,6 +323,8 @@ function hit(cx, cy) {
   for (const l of state.lifts) if (l.rope.some((p) => away(...p) < 14)) return ['lifts', l];
   const p = pickGround(cx, cy);
   if (!p) return [];
+  const path = state.paths.find((q) => q.line.some((c, i) => i && Math.hypot((c[0] + q.line[i - 1][0]) / 2 - p.x, (c[1] + q.line[i - 1][1]) / 2 - p.z) < q.width / 2 + 3.5));
+  if (path) return ['paths', path];
   const lot = state.buildings.find((b) => Math.hypot(b.x - p.x, b.z - p.z) < BUILDINGS[b.type].r);
   if (lot) return ['buildings', lot];
   return ['trails', state.trails.find((t) => t.line.some((c) => Math.hypot(c[0] - p.x, c[1] - p.z) < t.width / 2 + 3))];
@@ -419,6 +426,26 @@ const act = {
   undo() { if (state.night) return; if (['lift', 'trail'].includes(ui.tool) && sketch.pts.length) return act.back(); undo(); },
   redo() { if (!state.night) redo(); },
   removeBend,
+  // Go to whatever a guest was talking about. From the evening report, that opens the next morning first.
+  showNote(v) {
+    const { item } = ui.notes[v[0]][+v.slice(1)], kind = ['lifts', 'trails', 'buildings'].find((k) => state[k].includes(item));
+    if (!kind) return toast('That’s no longer on the mountain.');
+    if (state.night) act.morning();
+    act.look(state[kind].indexOf(item), kind);
+  },
+  // Walking paths: widen one, hand it back to the game, or take it away for good.
+  pathWidth(v) { const s = ui.pick.item; keepPath('widen a path', s.kept ? s.pts : pathPoints(s.line), +v); },
+  freePath() { const e = ui.pick.item.kept; change('reset a path', () => state.kept.splice(state.kept.indexOf(e), 1)); },
+  dropPath() {
+    const s = ui.pick.item, doors = state.buildings.filter((b) => s.ends.includes(b.id) && !state.paths.some((q) => q !== s && q.ends.includes(b.id)));
+    ui.pick = null;
+    change('remove a path', () => { if (s.kept) state.kept.splice(state.kept.indexOf(s.kept), 1); state.gone.push({ line: s.line }); for (const b of doors) b.nopath = true; });
+    toast(doors.length ? `The path is gone. The ${BUILDINGS[doors[0].type].name.toLowerCase()} has no path now, so guests cross the snow.` : 'The path is gone. That strip will stay clear.');
+  },
+  linkDoor() {
+    const b = ui.pick.item;
+    change('connect a path', () => { b.nopath = false; state.gone = state.gone.filter((r) => !r.line.some((p) => Math.hypot(p[0] - b.x, p[1] - b.z) < BUILDINGS[b.type].r + 14)); });
+  },
   confirm: confirmBuild,
   back() { sketch.pts.pop(); sketch.hover = null; drawSketch(); },
   cancel() { if (ui.tool === 'look') pick(); else setTool('look'); },
@@ -444,7 +471,7 @@ const act = {
   lens(v) { ui.lens = v || null; paintLens(ui.lens); drawLegend(); drawRibbons(); labelNumbers(); drawTray(); },
   labels(v) { ui.labels = v; makeLabels(); drawTray(); },
   camera(v) { const s = view.summit; ({ front: () => flyTo(20, 120, 1500, 0.34, 0), above: () => flyTo(20, 60, 60, 26, 0), village: () => flyTo(PLAZA.x, PLAZA.z + 20, 230, 0.45, -0.4), summit: () => flyTo(s[0], s[1] + 60, 380, 0.4, 0.5) })[v](); },
-  look(v, k) { const q = state[k][v]; pick(k, q); if (k === 'lifts') flyTo((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2, q.len * 0.9); else { const p = q.line[(q.line.length / 2) | 0]; flyTo(p[0], p[1], 430); } },
+  look(v, k) { const q = state[k][v]; pick(k, q); if (k === 'buildings') flyTo(q.x, q.z, 210); else if (k === 'lifts') flyTo((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2, q.len * 0.9); else { const p = q.line[(q.line.length / 2) | 0]; flyTo(p[0], p[1], 430); } },
   toggle(v, k) { state[k][v].open = !state[k][v].open; drawRibbons(); drawPanel(); },
   groom(v) { state.trails[v].groom = !state.trails[v].groom; drawPanel(); toast(state.trails[v].groom ? 'The cats will groom it tonight.' : 'Left natural from tonight.'); },
   snow() { state.snowmaking = !state.snowmaking; drawPanel(); },
@@ -492,7 +519,7 @@ async function boot() {
   sketch = { pts: [], hover: null, group: new T.Group() };
   ui.brush = 40; setupEdit(reshape);
   view.scene.add(sketch.group);
-  skiers = skierMesh();
+  skiers = skierMesh(); skis = skiMesh(); view.scene.add(skis);
   view.scene.add(skiers);
   view.timer = new T.Timer();
   ui.tool = 'look'; ui.speed = 1;

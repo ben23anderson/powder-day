@@ -22,12 +22,12 @@ function worth() {
 }
 
 // ------------------------------------------------------------ undo
-const KEEP = { lifts: ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open'], trails: ['name', 'width', 'groom', 'open', 'pts', 'feats'], buildings: ['type', 'x', 'z', 'rot'] };
+const KEEP = { lifts: ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open'], trails: ['name', 'width', 'groom', 'open', 'pts', 'feats'], buildings: ['type', 'x', 'z', 'rot', 'id', 'nopath'], kept: ['pts', 'width', 'ends'], gone: ['line'] };
 export const past = { undo: [], redo: [] };
 /** @private */
 const copy = (o, fields) => structuredClone(Object.fromEntries(fields.map((f) => [f, o[f]])));
 /** @private Everything the player has built. The objects stay the same ones, so skiers never lose their run. */
-const take = (label) => ({ label, trees: state.trees.slice(), lists: Object.fromEntries(Object.entries(KEEP).map(([k, f]) => [k, state[k].map((o) => [o, copy(o, f)])])) });
+const take = (label) => ({ label, paths: state.paths, trees: state.trees.slice(), lists: Object.fromEntries(Object.entries(KEEP).map(([k, f]) => [k, state[k].map((o) => [o, copy(o, f)])])) });
 
 let reshape;                         // main's redraw after a change to the hill
 export function setupEdit(fn) { reshape = fn; }
@@ -76,7 +76,7 @@ function swap(from, to) {
   const s = from[from.length - 1];
   if (!s) return;
   const now = take(s.label), value = worth();
-  const put = (q) => { for (const [k, f] of Object.entries(KEEP)) state[k] = q.lists[k].map(([o, v]) => Object.assign(o, copy(v, f))); state.trees = q.trees.slice(); };
+  const put = (q) => { for (const [k, f] of Object.entries(KEEP)) state[k] = q.lists[k].map(([o, v]) => Object.assign(o, copy(v, f))); state.trees = q.trees.slice(); state.paths = q.paths.slice(); };
   put(s);
   if (worth() - value > Math.max(0, state.cash)) { put(now); return toast('You’ve already spent that money.'); }
   from.pop(); to.push(now);
@@ -135,6 +135,13 @@ export function makeGrips() {
       });
     }
     if (p.kind === 'lifts') grips = [add('end', p.item.x0, p.item.z0, 0, 'Bottom station'), add('end', p.item.x1, p.item.z1, 1, 'Top station')];
+    if (p.kind === 'paths') {
+      const s = p.item, P = s.kept ? s.pts : [s.line[0], s.line[s.line.length - 1]], n = P.length - 1;
+      P.forEach((q, i) => {
+        if (i && i < n) grips.push(add('dot', q[0], q[1], i, 'Bend'));
+        if (i < n) { const c = s.kept ? curve([q, P[i + 1]]) : s.line, m = s.kept ? [(q[0] + P[i + 1][0]) / 2, (q[1] + P[i + 1][1]) / 2] : c[c.length >> 1]; grips.push(add('plus', m[0], m[1], i + 1, 'Bend the path here')); }
+      });
+    }
     if (p.kind === 'buildings') { const r = BUILDINGS[p.item.type].r + 7, b = p.item; grips = [add('move', b.x, b.z, 0, 'Move'), add('turn', b.x + Math.sin(b.rot) * r, b.z + Math.cos(b.rot) * r, 1, 'Turn')]; }
   }
   layer.replaceChildren(...grips.map((g) => {
@@ -210,6 +217,13 @@ function drag(p) {
     const f = trailFacts(pts, item.width, item);
     out.add(trailRibbon(f, item.width));
     draft.pts = pts; draft.bad = f.bad; note = f.text; price = f.price - trailPrice(curve(item.pts), item.width);
+  } else if (kind === 'paths') {
+    const pts = (item.kept ? item.pts : [item.line[0], item.line[item.line.length - 1]]).map((q) => q.slice());
+    if (g.kind === 'plus') pts.splice(g.i, 0, [p.x, p.z]); else pts[g.i] = [p.x, p.z];
+    const inside = state.buildings.find((b) => Math.hypot(b.x - p.x, b.z - p.z) < BUILDINGS[b.type].r * 0.7);
+    draft.pts = pts; draft.bad = inside ? 'A path can’t run through a building.' : '';
+    out.add(ribbon(curve(pts), item.width, () => (draft.bad ? '#d93f12' : '#1f8a4c')));
+    note = 'It will stay the way you leave it.';
   } else if (kind === 'lifts') {
     const end = String(g.i), l = { x0: item.x0, z0: item.z0, x1: item.x1, z1: item.z1 }, dx = p.x - l['x' + end], dz = p.z - l['z' + end];
     l['x' + end] = p.x; l['z' + end] = p.z;
@@ -256,7 +270,8 @@ function drop() {
   const { kind, item } = ui.pick;
   if (d.bad) { cancelDrag(); return toast(`${d.bad} It stays where it was.`); }
   finish();
-  if (kind === 'trails') change(`${g.kind === 'plus' ? 'bend' : 'reshape'} ${item.name}`, () => { item.pts = d.pts; });
+  if (kind === 'paths') keepPath('bend a path', d.pts, item.width);
+  else if (kind === 'trails') change(`${g.kind === 'plus' ? 'bend' : 'reshape'} ${item.name}`, () => { item.pts = d.pts; });
   else if (kind === 'lifts') change(`move ${item.name}`, () => { Object.assign(item, d.ends); for (const c of d.carry) c.t.pts = c.pts; });
   else if (g.kind === 'turn') change(`turn the ${BUILDINGS[item.type].name.toLowerCase()}`, () => { item.rot = d.rot; });
   else change(`move the ${BUILDINGS[item.type].name.toLowerCase()}`, () => { item.x = g.x; item.z = g.z; });
@@ -273,7 +288,13 @@ export function cancelDrag() {
 }
 export const dragging = () => !!draft;
 
+// Pin a stretch of path to the way the player wants it.
+export function keepPath(label, pts, width) {
+  const { item } = ui.pick, e = { pts, width, ends: item.ends.slice() };
+  change(label, () => { const i = state.kept.indexOf(item.kept); if (i < 0) state.kept.push(e); else state.kept[i] = e; ui.pick = { kind: 'paths', item: { kept: e } }; });
+}
 export function removeBend() {
+  if (ui.pick.kind === 'paths') { const i = ui.bend; ui.bend = null; return keepPath('straighten a path', ui.pick.item.pts.filter((_, n) => n !== i), ui.pick.item.width); }
   const { item } = ui.pick, i = ui.bend, pts = item.pts.filter((_, n) => n !== i);
   ui.bend = null;
   change(`straighten ${item.name}`, () => { item.pts = pts; });

@@ -81,6 +81,7 @@ export function closeDay() {
   state.bestGuests = Math.max(state.bestGuests, guests); state.bestProfit = Math.max(state.bestProfit, profit);
   state.last = { ...t, guests, profit, mood, was, wait: crowd.rides ? crowd.lineTime / crowd.rides * DAY_SPEED * 60 : 0, date: new Date(state.date) };
   if (state.stage < 3 && goals().every((g) => g.done)) { state.cash += STAGES[state.stage].grant; state.stageUp = STAGES[state.stage]; state.stage++; }
+  state.last.notes = reasons();
   state.night = true;
   clearCrowd();
 }
@@ -95,6 +96,17 @@ export function nextMorning() {
   state.date = new Date(state.date.getTime() + 864e5);
   state.dayNo++;
   openDay();
+}
+
+// What moved the crowd's mood most today, strongest first: { good, topic, item, say, guests, fix }.
+const FIX = {
+  line: (l) => (l.type === 'double' && state.stage ? 'Change it to a high-speed quad, or build another lift nearby.' : 'Build another lift nearby, or open more runs from other lifts.'),
+  seats: () => 'Build another lodge or restaurant close by.', food: () => 'Put food near where they ski. The food reach view shows the gaps.',
+  hard: () => 'Give this lift an easier run down, or widen and bend this one so it’s gentler.', worn: () => 'Groom it, make snow, or open another run to share the load.',
+  packed: () => 'Widen it, or cut a second run from the same lift.', walk: () => 'Place a ski rack closer to the door.', rack: () => 'Place a ski rack nearby.', crash: () => 'Open the park builder and check that feature’s landing.'
+};
+export function reasons() {
+  return Object.values(crowd.notes).filter((n) => Math.abs(n.felt) > 6 && n.guests > FIG).map((n) => ({ ...n, good: n.felt > 0, fix: n.felt < 0 && FIX[n.topic]?.(n.item) })).sort((a, b) => Math.abs(b.felt) - Math.abs(a.felt));
 }
 
 export function goals() {

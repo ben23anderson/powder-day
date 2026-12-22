@@ -192,6 +192,7 @@ function snowMaterial(surface) {
         piste*=1.-(1.-cat)*.13*smoothstep(.45,.75,fbm(vW.xz*.16));
         diffuseColor.rgb=mix(diffuseColor.rgb,piste,run);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.61,.62)*(.8+.4*n2),smoothstep(.15,.6,gPlaza+(n2-.5)*.3)*.8);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.47,.40,.35)*(.85+.3*n2),smoothstep(1.05,1.45,gPlaza)*.9);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.21,.23)*(.8+.5*n2),smoothstep(.4,.6,gTar)*(1.-.3*smoothstep(.55,.7,n2)));
         #ifdef NEAR
           vec4 heat=texture2D(uHeat,((vW.xz+${HALF.toFixed(1)})/${CELL.toFixed(1)}+.5)/${V.toFixed(1)});
@@ -205,7 +206,7 @@ function snowMaterial(surface) {
           float fine=smoothstep(260.,20.,length(vViewPosition));float q=vn(vW.xz*1.7);
           normal=normalize(normal-(viewMatrix*vec4(vn((vW.xz+vec2(.3,0.))*1.7)-q,0.,vn((vW.xz+vec2(0.,.3))*1.7)-q,0.)).xyz*fine*.55*(1.-gTar)); }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(mix(.86,.66,run*step(.95,gRun)),.97,gRock);')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=vec3(1.,.62,.28)*uNight*gPlaza*gPlaza*(.05+.07*n2);');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=vec3(1.,.62,.28)*uNight*min(gPlaza*gPlaza,1.4)*(.05+.07*n2);');
   };
   m.customProgramCacheKey = () => (surface ? 'near' : 'far');
   return m;
@@ -271,7 +272,7 @@ export function refreshGround() {
 }
 
 // Paint what lies on the ground. Channels: run (1 groomed, 0.8 not), metres across the run, village paving, asphalt.
-export function paintSurface(trails, plazas, roads) {
+export function paintSurface(trails, plazas, roads, paths) {
   const { data, tex } = view.surface, px = SIZE / MAP, half = T.DataUtils.toHalfFloat;
   data.fill(0);
   const dist = view.dist ||= new Float32Array(MAP * MAP);
@@ -298,6 +299,8 @@ export function paintSurface(trails, plazas, roads) {
     data[k + 1] = half(side);
   });
   for (const r of roads) strip(r.line, r.width / 2 + 2, (k, d) => { data[k + 3] = Math.max(data[k + 3], half(1 - smooth(r.width / 2 - 1, r.width / 2 + 2, d))); });
+  // Paths share the paving channel, at up to 2, so they still show where they cross the plaza.
+  const lane = (p) => strip(p.line, p.width / 2 + 2, (k, d) => { data[k + 2] = Math.max(data[k + 2], half(2 * (1 - smooth(p.width / 2 - 1, p.width / 2 + 2, d)))); });
   for (const p of plazas) for (let j = 0; j < MAP; j++) {
     const z = (j + 0.5) * px - HALF;
     if (Math.abs(z - p.z) > p.r * 1.25) continue;
@@ -308,6 +311,7 @@ export function paintSurface(trails, plazas, roads) {
       if (d < p.r) data[q] = Math.max(data[q], half(1 - smooth(p.r * (p.square ? 0.95 : 0.55), p.r, d)));   // positive half floats sort like integers
     }
   }
+  paths.forEach(lane);
   tex.needsUpdate = true;
 }
 

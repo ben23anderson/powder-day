@@ -8,11 +8,12 @@ export const LIFTS = {
 
 // `seats` limits a food stop, `beds` a hotel, `cars` a parking lot. `r` is the pad graded beneath it.
 export const BUILDINGS = {
-  lodge: { name: 'Day lodge', note: 'Food and warmth at the base', cost: 90000, run: 1300, r: 26, food: 26, seats: 70, worth: 6 },
+  lodge: { name: 'Day lodge', note: 'Food and warmth at the base', cost: 90000, run: 1300, r: 26, food: 26, seats: 70, rack: 36, worth: 6 },
   school: { name: 'Ski school', note: 'Lessons and rentals for beginners', cost: 55000, run: 1500, r: 18, lessons: true, worth: 5 },
-  restaurant: { name: 'Restaurant', note: 'Higher spend per visit', cost: 140000, run: 2400, r: 20, food: 44, seats: 60, worth: 6 },
+  restaurant: { name: 'Restaurant', note: 'Higher spend per visit', cost: 140000, run: 2400, r: 20, food: 44, seats: 60, rack: 36, worth: 6 },
   parking: { name: 'Parking lot', note: '900 more guests can get here', cost: 45000, run: 300, r: 52, cars: 900, worth: 0 },
-  peak: { name: 'Peak lodge', note: 'Food up high, with a view', cost: 230000, run: 2900, r: 24, food: 36, seats: 60, worth: 10, stage: 1 },
+  rack: { name: 'Ski rack', note: 'Holds 108 pairs. Guests leave skis here to walk', cost: 8000, run: 40, r: 9, rack: 108, worth: 0 },
+  peak: { name: 'Peak lodge', note: 'Food up high, with a view', cost: 230000, run: 2900, r: 24, food: 36, seats: 60, rack: 36, worth: 10, stage: 1 },
   hotel: { name: 'Slopeside hotel', note: '180 rooms, sold every night', cost: 620000, run: 9500, r: 42, beds: 180, worth: 14, stage: 1 }
 };
 
@@ -68,6 +69,7 @@ const B = {
   lot: { type: 'parking', x: -190, z: 924, rot: 0 }, food: { type: 'restaurant', x: -72, z: 690, rot: 0.75 },
   hotel: { type: 'hotel', x: 24, z: 752, rot: Math.PI }, hotel2: { type: 'hotel', x: 176, z: 700, rot: -1.9 },
   lot2: { type: 'parking', x: -78, z: 924, rot: 0 }, food2: { type: 'restaurant', x: 98, z: 730, rot: -2.4 },
+  rack: { type: 'rack', x: 40, z: 592, rot: 0 }, rack2: { type: 'rack', x: -76, z: 612, rot: 0 },
   peak: { type: 'peak', x: -124, z: -874, rot: 0.3 }, mid: { type: 'peak', x: 118, z: -384, rot: 0 }, lot3: { type: 'parking', x: 34, z: 924, rot: 0 }, lot4: { type: 'parking', x: 146, z: 924, rot: 0 }
 };
 
@@ -78,9 +80,9 @@ export const RESORTS = [
   { label: 'Opening day', stage: 0, cash: 95000, debt: 0, reputation: 55, price: 32, date: '2026-12-19',
     lifts: pick(L, 'old'), trails: pick(R, 'first meadow'), buildings: pick(B, 'lodge lot') },
   { label: 'Season four', stage: 1, cash: 410000, debt: 250000, reputation: 64, price: 72, date: '2029-01-13',
-    lifts: pick(L, 'old timber'), trails: pick(R, 'first meadow elk liberty plunge roundup'), buildings: pick(B, 'lodge lot school food lot2') },
+    lifts: pick(L, 'old timber'), trails: pick(R, 'first meadow elk liberty plunge roundup'), buildings: pick(B, 'lodge lot school food lot2 rack') },
   { label: 'Season ten', stage: 3, cash: 1400000, debt: 4200000, reputation: 78, price: 189, date: '2036-02-14',
     lifts: pick(L, 'old timber sunrise west summit'),
     trails: pick(R, 'first meadow elk liberty plunge roundup dawn hawk long juniper widow skyline crown'),
-    buildings: pick(B, 'lodge lot school food hotel hotel2 lot2 food2 peak mid lot3 lot4') }
+    buildings: pick(B, 'lodge lot school food hotel hotel2 lot2 food2 peak mid lot3 lot4 rack rack2') }
 ];

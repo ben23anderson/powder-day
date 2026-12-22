@@ -1,7 +1,7 @@
 // The panels: top bar, resort pages, the tray for building, selecting and views, and the evening report.
 import { state, openTrails, countOf } from './resort.js';
 import { crowd, onHill, averageMood, FIG } from './skiers.js';
-import { fairPrice, demand, goals, loanLimit, parkingCap, COSTS, DAY_SPEED } from './economy.js';
+import { fairPrice, demand, goals, loanLimit, parkingCap, COSTS, DAY_SPEED, reasons } from './economy.js';
 import { LIFTS, BUILDINGS, LEVELS, STAGES } from './data.js';
 import { LENSES, conditionName, FOOD_REACH } from './lenses.js';
 import { liftPrice } from './edit.js';
@@ -71,8 +71,22 @@ export function priceNote() {
   return `Guests think a day here is worth about $${fair}. ${r > 1.15 ? 'You’re charging more, and they notice.' : r < 0.8 ? 'You’re a bargain.' : 'Your price feels fair.'} Expect ${demand(state.price, state.tomorrow, date).toLocaleString('en-US')} guests tomorrow.${state.price !== state.sold ? ` Today’s guests paid $${state.sold}.` : ''}`;
 }
 
+/** @private One thing guests feel strongly about, with a way to go and look at it. */
+function noteHtml(n, i, from) {
+  return `<div class="note ${n.good ? 'good' : 'poor'}"><p><b>“${n.say}”</b></p><p>${n.guests.toLocaleString('en-US')} guests.${n.fix ? ` ${n.fix}` : ''}</p>${n.item ? `<button data-do="showNote" data-v="${from}${i}">Show me</button>` : ''}</div>`;
+}
+PAGES.guests = () => {
+  const all = reasons(), bad = all.filter((n) => !n.good).slice(0, 3), good = all.filter((n) => n.good).slice(0, 2);
+  const said = crowd.list.filter((s) => !s.leaving && s.mode !== 'inside').slice(-200).filter((_, i) => i % 41 === 0).slice(0, 4);
+  ui.notes = { b: bad, g: good };
+  return `<h2>${Math.round(averageMood())}% mood</h2><p>${onHill().toLocaleString('en-US')} guests on the hill now.</p>
+  <h3>What guests want</h3>${bad.map((n, i) => noteHtml(n, i, 'b')).join('') || '<p>No complaints so far today.</p>'}
+  <h3>What they love</h3>${good.map((n, i) => noteHtml(n, i, 'g')).join('') || '<p>Give them a few runs first.</p>'}
+  <h3>Overheard</h3>${said.map((s) => `<div class="note"><p>“${s.thought}”</p><p>${s.name}, ${['beginner', 'intermediate', 'expert'][s.skill]}</p></div>`).join('')}`;
+};
+
 export function drawPanel() {
-  $('tabs').innerHTML = [['mountain', 'Mountain'], ['money', 'Money'], ['progress', 'Progress']].map(([k, n]) => `<button role="tab" aria-selected="${ui.tab === k}" class="${ui.tab === k ? 'on' : ''}" data-do="tab" data-v="${k}">${n}</button>`).join('');
+  $('tabs').innerHTML = [['mountain', 'Mountain'], ['guests', 'Guests'], ['money', 'Money'], ['progress', 'Progress']].map(([k, n]) => `<button role="tab" aria-selected="${ui.tab === k}" class="${ui.tab === k ? 'on' : ''}" data-do="tab" data-v="${k}">${n}</button>`).join('');
   $('page').innerHTML = PAGES[ui.tab]();
 }
 
@@ -149,12 +163,22 @@ function treesHtml() {
   <p class="facts" style="margin-top:8px">Paint on the mountain. It’s free. Use two fingers, or the right mouse button, to move the view.</p>`;
 }
 
+/** @private The card for a walking path. */
+function pathHtml(s) {
+  const row = [[3.6, 'Footpath'], [6, 'Lane'], [9, 'Main street']], now = row.reduce((a, b) => (Math.abs(b[0] - s.width) < Math.abs(a[0] - s.width) ? b : a))[0];
+  return `<div class="headline"><div><h2>Walking path</h2><p class="facts ${ui.live?.bad ? 'bad' : ''}">${ui.live ? ui.live.text : s.kept ? 'You shaped this one, so it stays this way. Paths are free.' : 'Drag the plus to bend it. Paths are free, and guests follow them.'}</p></div><button class="x" data-do="cancel" aria-label="Close">×</button></div>
+  ${ui.live ? '' : `<div class="acts">${row.map(([w, n]) => `<button data-do="pathWidth" data-v="${w}" class="${w === now ? 'on' : ''}">${n}</button>`).join('')}</div><div class="acts">${ui.bend != null ? '<button class="main" data-do="removeBend">Remove this bend</button>' : ''}${s.kept ? '<button data-do="freePath">Reset to automatic</button>' : ''}<button class="danger" data-do="dropPath">Remove</button></div>`}`;
+}
+
 /** @private The card for a selected building, lift or trail. While something is dragged, its live figures replace the usual line. */
 function pickHtml({ kind, item }) {
+  if (kind === 'paths') return pathHtml(item);
   const b = kind === 'buildings' && BUILDINGS[item.type], acts = [];
   let facts, chips = '';
   if (b) {
     facts = b.food ? `${(item.inside || 0) * FIG} of ${b.seats} seats taken. Feeds skiers within ${FOOD_REACH} m. Costs ${money(b.run)} a day.` : `${b.note}. Costs ${money(b.run)} a day.`;
+    if (item.rack) facts = item.type === 'rack' ? `${item.rack.held * FIG} of ${b.rack} pairs of skis here. Any building within 200 m can use it.` : `${facts} Its own rack holds ${b.rack} pairs, ${item.rack.held * FIG} there now.`;
+    if (item.nopath) acts.push('<button class="main" data-do="linkDoor">Connect a path</button>');
     acts.push('<button data-do="turn" data-v="1">Turn left</button>', '<button data-do="turn" data-v="-1">Turn right</button>');
   } else {
     facts = kind === 'lifts' ? `${lineText(item)[0].toUpperCase() + lineText(item).slice(1)}. ${feet(item.len)} long, ${feet(item.drop)} of vertical.`
@@ -180,10 +204,12 @@ export function drawLegend() {
 
 export function drawReport() {
   const l = state.last, up = state.stageUp, el = $('report'), row = (k) => `<tr><td>${NAMES[k]}</td><td class="${COSTS.includes(k) ? 'neg' : ''}">${money(COSTS.includes(k) ? -l[k] : l[k])}</td></tr>`;
-  const rep = Math.round(state.reputation) - Math.round(l.was);
+  const rep = Math.round(state.reputation) - Math.round(l.was), bad = l.notes.filter((n) => !n.good), good = l.notes.filter((n) => n.good), why = [...bad.slice(0, good.length ? 2 : 3), ...good.slice(0, 1)];
+  ui.notes = { r: why };
   el.innerHTML = `${up ? `<div class="up"><h2>You’re a ${STAGES[state.stage].name.toLowerCase()} now</h2><p>Investors put in ${money(up.grant)}. Unlocked: ${up.unlocks.toLowerCase()}.</p></div>` : ''}
   <h2>${l.profit >= 0 ? `You cleared ${money(l.profit)}` : `You lost ${money(-l.profit)}`}</h2>
   <p>${l.guests.toLocaleString('en-US')} guests, ${Math.round(l.mood)}% mood, ${Math.round(l.wait)} min average line. Reputation ${rep === 0 ? 'held at' : rep > 0 ? `rose ${rep} to` : `fell ${-rep} to`} ${Math.round(state.reputation)}. The snowcats are out now.</p>
+  ${why.length ? `<h3>Why the day went this way</h3>${why.map((n, i) => noteHtml(n, i, 'r')).join('')}` : ''}
   <table><tbody>${Object.keys(NAMES).filter((k) => l[k] > 0).map(row).join('')}<tr class="sum"><td>Profit</td><td>${money(l.profit)}</td></tr></tbody></table>
   <button class="wide" data-do="morning">Open tomorrow morning</button>`;
   el.hidden = false;

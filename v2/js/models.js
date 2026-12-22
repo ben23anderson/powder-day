@@ -182,7 +182,7 @@ export function liftModel(lift) {
 }
 
 export const JACKET_COLORS = JACKETS.map((c) => new T.Color(c));
-export const FLEET = 1100;           // most skier figures drawn at once
+export const FLEET = 1400;           // most skier figures drawn at once
 
 // Skiers are drawn about twice life size so you can read them from across the valley. Colours are set as they are drawn.
 export function skierMesh() {

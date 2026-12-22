@@ -5,7 +5,7 @@ import { heightAt, clamp, lerp, rng } from './terrain.js';
 import { state, ropeAt, liftsNear } from './resort.js';
 import { ridePark } from './park.js';
 import { wayTo, doorOf, lineEnd, findRack, racks } from './paths.js';
-import { tramPrice, tramPull } from './economy.js';
+import { ridePrice, tramPrice, tramPull } from './economy.js';
 import { LIFTS, BUILDINGS, PLAZA } from './data.js';
 import { FLEET, SKIS, JACKET_COLORS } from './models.js';
 import { sampleCrowd, clearHeat, condition, FOOD_REACH } from './lenses.js';
@@ -212,7 +212,7 @@ function runLift(l, dt) {
       c.d -= loop;
       if (state.hour < 15.6 && l.open) c.riders = l.queue.splice(0, def.seats);
       // Every ride pays, and a happy guest is worth more than a grumpy one. Short surface lifts charge less, and a tram has its own ticket.
-      const fare = def.tram ? tramPrice() : state.sold * (def.surface ? 0.25 : 1);
+      const fare = def.tram ? tramPrice() : ridePrice(state.sold) * (def.surface ? 0.25 : 1);
       c.riders.forEach((s, i) => { s.mode = 'ride'; s.seat = i; crowd.rides++; crowd.lineTime += s.wait; state.today[def.tram ? 'tram' : 'tickets'] += FIG * fare * (0.4 + s.mood / 115); });
     }
     const y = def.surface ? 0 : c.d < l.len ? ropeAt(l, c.d) : ropeAt(l, loop - c.d);

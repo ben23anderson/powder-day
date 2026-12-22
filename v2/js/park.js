@@ -210,7 +210,7 @@ export function drawPark(t) {
 export function drawParks(trails) {
   if (view.parks) { for (const g of [...view.parks.children]) { g.children.forEach((m) => m.geometry.dispose()); view.parks.remove(g); } }
   for (const t of trails) {
-    t.parkMesh = null; t.feats ||= [];
+    t.parkMesh = null; t.feats ||= []; t.tally ||= { clean: 0, sketchy: 0, crash: 0 };
     // A run that was just made shorter pulls its features back onto it.
     for (const f of t.feats) { f.slope ||= 12; if (f.at + span(t, f) > t.length - 25) f.at = settleFeat(t, f, t.length - span(t, f) - 26) ?? Math.max(20, t.length - span(t, f) - 25); }
     drawPark(t);

@@ -1,7 +1,7 @@
 // The panels: top bar, resort pages, the tray for building, selecting and views, and the evening report.
 import { state, openTrails, countOf } from './resort.js';
 import { crowd, onHill, averageMood, lineWait, FIG } from './skiers.js';
-import { fairPrice, fairTram, tramPrice, demand, goals, loanLimit, parkingCap, COSTS, DAY_SPEED, reasons } from './economy.js';
+import { fairPrice, ridePrice, fairTram, tramPrice, roomFor, demand, goals, loanLimit, parkingCap, COSTS, DAY_SPEED, reasons } from './economy.js';
 import { LIFTS, BUILDINGS, LEVELS, STAGES } from './data.js';
 import { LENSES, conditionName, FOOD_REACH } from './lenses.js';
 import { liftPrice } from './edit.js';
@@ -43,9 +43,9 @@ const PAGES = {
   money() {
     const fair = fairPrice(), t = state.today, l = state.last, net = (d) => Object.keys(NAMES).reduce((s, k) => s + (COSTS.includes(k) ? -d[k] : d[k]), 0);
     const step = [50000, 100000, 250000, 500000][state.stage];
-    return `<div class="price"><h2>Lift ride</h2><b id="priceNow">$${state.price.toFixed(2)}</b></div>
-    <input type="range" id="price" min="1" step="0.25" max="${Math.max(12, Math.round(fair * 1.9))}" value="${state.price}" aria-label="Price of a lift ride">
-    <p>You earn on every ride, and happy guests pay a little more. Shorter lines mean more rides. Carpets and rope tows charge a quarter of that.</p>
+    return `<div class="price"><h2>Lift ride</h2><b id="priceNow">$${ridePrice().toFixed(2)}</b></div>
+    <input type="range" id="price" min="1" step="0.25" max="${Math.max(12, Math.round(fair * 1.9))}" value="${ridePrice()}" aria-label="Price of a lift ride">
+    <p>You earn on every ride, and happy guests pay a little more. Your price rises by itself as the resort gets better. Shorter lines mean more rides. Carpets and rope tows charge a quarter of that.</p>
     <p id="priceNote">${priceNote()}</p>
     ${state.lifts.some((q) => LIFTS[q.type].tram) ? `<div class="price"><h2>Tram ticket</h2><b id="tramNow">$${tramPrice()}</b></div>
     <input type="range" id="tram" min="5" max="${Math.round(fairTram() * 1.9)}" value="${tramPrice()}" aria-label="Price of a tram ticket">
@@ -71,12 +71,12 @@ const PAGES = {
 };
 
 export function tramNote() {
-  const r = tramPrice() / fairTram();
+  const r = state.tramMarkup;
   return `Sold separately from ordinary rides. Guests think it’s worth about $${fairTram()}. ${r > 1.15 ? 'At this price, more of them take the chairs.' : r < 0.8 ? 'It’s a bargain, so expect a line.' : 'Your price feels fair.'}`;
 }
 export function priceNote() {
-  const fair = fairPrice(), r = state.price / fair, date = new Date(state.date.getTime() + 864e5);
-  return `Guests think a ride here is worth about $${fair.toFixed(2)}. ${r > 1.15 ? 'You’re charging more, and they notice.' : r < 0.8 ? 'You’re a bargain.' : 'Your price feels fair.'} Expect ${demand(state.price, state.tomorrow, date).toLocaleString('en-US')} guests tomorrow.${state.price !== state.sold ? ` Today’s rides stay at $${state.sold.toFixed(2)}.` : ''}`;
+  const fair = fairPrice(), r = state.markup, date = new Date(state.date.getTime() + 864e5);
+  return `Guests think a ride here is worth about $${fair.toFixed(2)}. ${r > 1.15 ? 'You’re charging more, and they notice.' : r < 0.8 ? 'You’re a bargain.' : 'Your price feels fair.'} Expect ${demand(state.tomorrow, date).toLocaleString('en-US')} guests tomorrow.${demand(state.tomorrow, date) > roomFor() - 4 ? ' That’s all your parking can hold. Another lot would bring more.' : ''}${state.markup !== state.sold ? ` Today’s rides stay at $${ridePrice(state.sold).toFixed(2)}.` : ''}`;
 }
 
 /** @private One thing guests feel strongly about, with a way to go and look at it. */

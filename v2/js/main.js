@@ -8,7 +8,7 @@ import { ribbon, ring, wipe } from './draw.js';
 import { past, setupEdit, forget, change, undo, redo, liftPrice, trailPrice, siteProblem, liftProblem, trailFacts, trailRibbon, snapTop, makeGrips, placeGrips, sketchGrip, cancelDrag, dragging, removeBend, keepPath, begin, commit, strokeStart, strokeAt, strokeEnd } from './edit.js';
 import { FEATS, newFeat, drawPark, featSpot, span, studyPark } from './park.js';
 import { crowd, stepCrowd, drawCrowd, sendRider, onHill, FIG } from './skiers.js';
-import { openDay, stepEconomy, closeDay, nextMorning, priceMood } from './economy.js';
+import { openDay, stepEconomy, closeDay, nextMorning, priceMood, fairPrice, fairTram, ridePrice, tramPrice } from './economy.js';
 import { LIFTS, BUILDINGS, LEVELS, RESORTS, STAGES, PLAZA } from './data.js';
 import { $, ui, money, drawTop, drawSpeed, drawPanel, drawDock, drawTray, drawParkFigures, drawLegend, drawReport, lineText, priceNote, tramNote, toast } from './ui.js';
 import { paintLens, conditionName } from './lenses.js';
@@ -330,6 +330,15 @@ function hit(cx, cy) {
   return ['trails', state.trails.find((t) => t.line.some((c) => Math.hypot(c[0] - p.x, c[1] - p.z) < t.width / 2 + 3))];
 }
 
+/** @private The run under a tap, or the closest one within a few metres. Lifts and buildings in the way are ignored. */
+function runAt(cx, cy) {
+  const [kind, item] = hit(cx, cy), p = pickGround(cx, cy);
+  if (kind === 'trails' && item) return item;
+  if (!p) return null;
+  const near = state.trails.map((t) => [Math.min(...t.line.map((c) => Math.hypot(c[0] - p.x, c[1] - p.z))) - t.width / 2, t]).sort((a, b) => a[0] - b[0])[0];
+  return near && near[0] < 25 ? near[1] : null;
+}
+
 /** @private */
 function listen() {
   const canvas = $('view'), snap = (p) => (ui.tool === 'trail' && !sketch.pts.length ? snapTop(p) : p);
@@ -369,7 +378,7 @@ function listen() {
   canvas.addEventListener('pointerup', (e) => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
     if (ui.tool === 'trees') return;
-    if (ui.tool === 'park') { const [k, t] = hit(e.clientX, e.clientY); if (k === 'trails' && t) openPark(t); return; }
+    if (ui.tool === 'park') { const t = runAt(e.clientX, e.clientY); if (t && t !== ui.park) openPark(t); return; }
     if (ui.tool === 'views') return setTool('look');
     if (ui.tool === 'look') return state.night ? undefined : pick(...hit(e.clientX, e.clientY));
     const p = pickGround(e.clientX, e.clientY);
@@ -380,8 +389,8 @@ function listen() {
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b) { act[b.dataset.do](b.dataset.v, b.dataset.k); if ($('page').contains(document.activeElement)) document.activeElement.blur(); } });
   document.addEventListener('input', (e) => {
     const key = e.target.dataset.feat;
-    if (key) { begin(`shape a ${FEATS[ui.park.feats[ui.feat].k].name.toLowerCase()}`); ui.park.feats[ui.feat][key] = +e.target.value; drawPark(ui.park); drawParkFigures(); view.shadowAge = 99; } if (e.target.id === 'price') { state.price = +e.target.value; $('priceNow').textContent = `$${state.price.toFixed(2)}`; $('priceNote').textContent = priceNote(); }
-    if (e.target.id === 'tram') { state.tramPrice = +e.target.value; $('tramNow').textContent = `$${state.tramPrice}`; $('tramNote').textContent = tramNote(); } });
+    if (key) { begin(`shape a ${FEATS[ui.park.feats[ui.feat].k].name.toLowerCase()}`); ui.park.feats[ui.feat][key] = +e.target.value; drawPark(ui.park); drawParkFigures(); view.shadowAge = 99; } if (e.target.id === 'price') { state.markup = +e.target.value / fairPrice(); $('priceNow').textContent = `$${ridePrice().toFixed(2)}`; $('priceNote').textContent = priceNote(); }
+    if (e.target.id === 'tram') { state.tramMarkup = +e.target.value / fairTram(); $('tramNow').textContent = `$${tramPrice()}`; $('tramNote').textContent = tramNote(); } });
   document.addEventListener('change', (e) => {
     if (e.target.dataset.feat) { e.target.blur(); commit(ui.park); } if (['price', 'tram'].includes(e.target.id)) e.target.blur(); if (e.target.id === 'rename') { ui.pick.item.name = e.target.value.trim() || ui.pick.item.name; makeLabels(); drawPanel(); } });
   document.addEventListener('keydown', (e) => {

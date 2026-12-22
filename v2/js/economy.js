@@ -4,6 +4,7 @@
 import { state, countOf, openTrails } from './resort.js';
 import { crowd, FIG, averageMood, clearCrowd } from './skiers.js';
 import { LIFTS, BUILDINGS, STAGES } from './data.js';
+import { FLEET } from './models.js';
 import { featUpkeep } from './park.js';
 import { clamp, rng } from './terrain.js';
 
@@ -16,8 +17,8 @@ const RIDES = 4.25;                   // lift rides in a typical guest's day, wh
 
 export const loanLimit = () => [250000, 900000, 2500000, 5000000][state.stage];
 
-// What one lift ride here is worth to a guest, from everything they can ride, ski and use. To the nearest quarter.
-export function fairPrice() {
+/** @private How good the resort is: everything guests can ride, ski and use. It sets both the going rate and how many come. */
+function worthOf() {
   let worth = 12;
   for (const l of state.lifts) if (l.open) worth += LIFTS[l.type].worth;
   for (const t of openTrails()) worth += (2.2 + (t.groom ? 0.5 : 0)) * Math.min(1, t.length / 600) + t.length / 900;
@@ -25,30 +26,38 @@ export function fairPrice() {
   // A second lodge or hotel adds less than the first.
   const seen = {};
   for (const b of state.buildings) { seen[b.type] = (seen[b.type] || 0) + 1; worth += BUILDINGS[b.type].worth / seen[b.type]; }
-  return Math.max(1, Math.round(worth * (0.6 + state.reputation / 125) / RIDES * 4) / 4);
+  return worth;
 }
 
-// A tram sells its own ticket, worth several ordinary rides. It follows the going rate until you set a price, which 0 stands for.
+// What one lift ride here is worth to a guest, to the nearest quarter.
+export const fairPrice = () => Math.max(1, Math.round(worthOf() * (0.6 + state.reputation / 125) / RIDES * 4) / 4);
+
+// Prices are kept as a share of what's fair, so they rise by themselves as the resort gets better.
+export const ridePrice = (markup = state.markup) => Math.max(0.25, Math.round(fairPrice() * markup * 4) / 4);
+// A tram sells its own ticket, worth several ordinary rides.
 export const fairTram = () => Math.round(fairPrice() * 3);
-export const tramPrice = () => state.tramPrice || fairTram();
-// How keen guests are on the tram at its price: 1 when it's fair, close to nobody at double.
-export const tramPull = () => clamp(1.75 - 0.75 * (tramPrice() / fairTram()) ** 1.7, 0.01, 1.6);
+export const tramPrice = () => Math.round(fairTram() * state.tramMarkup);
+// How keen guests are on something at its price: 1 when it's fair, close to nobody at double.
+const keen = (markup) => 1.75 - 0.75 * markup ** 1.7;
+export const tramPull = () => clamp(keen(state.tramMarkup), 0.01, 1.6);
 
 export function parkingCap() { return state.buildings.reduce((n, b) => n + (BUILDINGS[b.type].cars || 0), 0); }
 
 // Guests a day would bring at this price.
-export function demand(price = state.price, weather = state.weather, date = state.date) {
-  const pull = clamp(1.75 - 0.75 * (price / fairPrice()) ** 1.7, 0, 1.6);
+export function demand(weather = state.weather, date = state.date) {
+  const pull = clamp(keen(state.markup), 0, 1.6);
   const sky = { clear: 1.05, cloud: 0.95, snow: 1.1 }[weather], weekend = [0, 6].includes(date.getDay()) ? 1.25 : 0.9;
-  const want = STAGES[state.stage].market * (0.35 + state.reputation / 100) * pull * sky * weekend * clamp(openTrails().length / 3, 0, 1);
-  return Math.round(Math.min(want, parkingCap() + countOf('hotel') * 320) / FIG) * FIG;
+  const want = STAGES[state.stage].market * worthOf() * (0.35 + state.reputation / 100) * pull * sky * weekend * clamp(openTrails().length / 3, 0, 1);
+  return Math.round(Math.min(want, roomFor(), FLEET * FIG) / FIG) * FIG;
 }
+// Most guests who can get here in a day: those who park, and those who wake up here.
+export const roomFor = () => parkingCap() + countOf('hotel') * 320;
 
-export const priceMood = () => clamp((fairPrice() - state.price) / fairPrice() * 22, -16, 8);
+export const priceMood = () => clamp((1 - state.markup) * 22, -16, 8);
 
 export function openDay() {
   state.today = { ...LINES };
-  state.expected = demand(); state.sold = state.price;   // today's guests pay the price they came for
+  state.expected = demand(); state.sold = state.markup;   // today's guests pay the rate they came for
   state.arrived = 0; state.hour = 8.5; state.night = false; state.stageUp = null;
   clearCrowd();
 }

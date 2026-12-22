@@ -13,10 +13,10 @@ const REACH = 150;                   // metres skiers will glide from a run's en
 const near = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 
 // The resort is saved in this browser after every change and every night. A saved day starts again from the morning.
-const KEY = 'powder-day-v2', PLAIN = ['stage', 'cash', 'debt', 'reputation', 'price', 'tramPrice', 'dayNo', 'snowmaking', 'base', 'fresh', 'weather', 'tomorrow', 'bestGuests', 'bestProfit'];
+const KEY = 'powder-day-v2', PLAIN = ['stage', 'cash', 'debt', 'reputation', 'markup', 'tramMarkup', 'dayNo', 'snowmaking', 'base', 'fresh', 'weather', 'tomorrow', 'bestGuests', 'bestProfit'];
 export function save() {
   const bare = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
-  const data = { ...bare(state, PLAIN), perRide: true, date: state.date.toISOString(), trees: [...state.trees].map((v, i) => (v ? [i, v] : 0)).filter(Boolean),
+  const data = { ...bare(state, PLAIN), date: state.date.toISOString(), trees: [...state.trees].map((v, i) => (v ? [i, v] : 0)).filter(Boolean),
     lifts: state.lifts.map((l) => bare(l, ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open'])), trails: state.trails.map((t) => bare(t, ['name', 'width', 'groom', 'open', 'pts', 'passes', 'feats'])), buildings: state.buildings.map((b) => bare(b, ['type', 'x', 'z', 'rot', 'id', 'nopath'])), kept: state.kept, gone: state.gone, paths: state.paths.map((p) => ({ line: p.line.map((q) => q.map(Math.round)) })) };
   try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* private browsing: play on without saving */ }
 }
@@ -24,15 +24,14 @@ export function saved() { try { return JSON.parse(localStorage.getItem(KEY)); } 
 export function loadSaved() {
   const d = saved(), trees = new Uint8Array(200 * 200);
   for (const [i, v] of d.trees) trees[i] = v;
-  Object.assign(state, { kept: [], gone: [], paths: [], tramPrice: 0 }, d, { date: new Date(d.date), trees, hour: 8.5, night: false });
-  if (!d.perRide) state.price = Math.max(1, Math.round(d.price / 4.25 * 4) / 4);   // saved when guests bought day tickets
+  Object.assign(state, { kept: [], gone: [], paths: [], markup: 1, tramMarkup: 1 }, d, { date: new Date(d.date), trees, hour: 8.5, night: false });
   rebuild();
 }
 
 export function loadResort(n) {
   const r = RESORTS[n];
   Object.assign(state, {
-    stage: r.stage, cash: r.cash, debt: r.debt, reputation: r.reputation, price: r.price, tramPrice: 0, date: new Date(r.date + 'T12:00'),
+    stage: r.stage, cash: r.cash, debt: r.debt, reputation: r.reputation, markup: 1, tramMarkup: 1, date: new Date(r.date + 'T12:00'),
     hour: 8.5, night: false, dayNo: 1, snowmaking: false, base: 28 + n * 8, fresh: 3, weather: 'clear', tomorrow: 'snow',
     bestGuests: 0, bestProfit: 0, kept: [], gone: [], paths: [], trees: new Uint8Array(200 * 200), lifts: [], trails: [], buildings: []
   });

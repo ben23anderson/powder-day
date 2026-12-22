@@ -36,7 +36,7 @@ export const STAGES = [
 ];
 
 export const PLAZA = { x: 10, z: 672, r: 88 };
-export const ROAD = [[-330, 1190], [-300, 1040], [-262, 930], [-250, 850]];
+export const ROAD = [[-330, 1190], [-318, 1090], [-296, 1015], [-258, 995]];
 
 // Homes that appear along the road as the resort grows. [x, z, rotation]; four more per stage.
 export const CHALETS = [[-150, 690, 1.3], [-168, 726, 1.2], [-140, 652, 1.5], [186, 640, -1.4], [214, 672, -1.2], [226, 744, -1.7], [-20, 812, 3.1], [16, 818, 3.2], [52, 814, 3.3], [88, 800, 3.5], [-182, 640, 1.4], [246, 706, -1.5]];
@@ -65,10 +65,10 @@ const R = {
 };
 const B = {
   lodge: { type: 'lodge', x: 4, z: 632, rot: 0 }, school: { type: 'school', x: 84, z: 634, rot: -0.35 },
-  lot: { type: 'parking', x: -232, z: 800, rot: 0 }, food: { type: 'restaurant', x: -72, z: 690, rot: 0.75 },
+  lot: { type: 'parking', x: -190, z: 924, rot: 0 }, food: { type: 'restaurant', x: -72, z: 690, rot: 0.75 },
   hotel: { type: 'hotel', x: 24, z: 752, rot: Math.PI }, hotel2: { type: 'hotel', x: 176, z: 700, rot: -1.9 },
-  lot2: { type: 'parking', x: -100, z: 890, rot: 0 }, food2: { type: 'restaurant', x: 98, z: 730, rot: -2.4 },
-  peak: { type: 'peak', x: -124, z: -874, rot: 0.3 }, mid: { type: 'peak', x: 118, z: -384, rot: 0 }, lot3: { type: 'parking', x: 40, z: 920, rot: 0 }, lot4: { type: 'parking', x: 180, z: 890, rot: 0 }
+  lot2: { type: 'parking', x: -78, z: 924, rot: 0 }, food2: { type: 'restaurant', x: 98, z: 730, rot: -2.4 },
+  peak: { type: 'peak', x: -124, z: -874, rot: 0.3 }, mid: { type: 'peak', x: 118, z: -384, rot: 0 }, lot3: { type: 'parking', x: 34, z: 924, rot: 0 }, lot4: { type: 'parking', x: 146, z: 924, rot: 0 }
 };
 
 const pick = (from, keys) => keys.split(' ').map((k) => ({ ...from[k] }));

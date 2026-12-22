@@ -6,7 +6,8 @@ const V = N + 1;
 const MAP = 1200;                    // surface texture, 2 m per pixel
 
 export const view = {};              // renderer, scene, camera, controls, sun, and shared shader values
-const shared = { uNight: { value: 0 }, uFresh: { value: 0.4 }, uTime: { value: 0 } };
+const shared = { uNight: { value: 0 }, uFresh: { value: 0.4 }, uTime: { value: 0 }, uHeat: { value: null }, uHeatOn: { value: 0 } };
+export function heatOn(tex, on) { shared.uHeat.value = tex; shared.uHeatOn.value = on ? 1 : 0; }
 
 const NOISE = `
 float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
@@ -160,7 +161,7 @@ function snowMaterial(surface) {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAux=aux;vW=position;vUp=normal;');
     s.fragmentShader = (surface ? '#define NEAR\n' : '') + s.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec2 vAux;varying vec3 vW,vUp;uniform float uNight,uFresh;uniform sampler2D uMap;${NOISE}
+        varying vec2 vAux;varying vec3 vW,vUp;uniform float uNight,uFresh,uHeatOn;uniform sampler2D uMap,uHeat;${NOISE}
         float gRock,gRun,gSide,gPlaza,gTar;`)
       .replace('#include <color_fragment>', `
         vec3 up=normalize(vUp);float far=length(vViewPosition);
@@ -191,7 +192,12 @@ function snowMaterial(surface) {
         piste*=1.-(1.-cat)*.13*smoothstep(.45,.75,fbm(vW.xz*.16));
         diffuseColor.rgb=mix(diffuseColor.rgb,piste,run);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.61,.62)*(.8+.4*n2),smoothstep(.15,.6,gPlaza+(n2-.5)*.3)*.8);
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.21,.23)*(.8+.5*n2),smoothstep(.4,.6,gTar)*(1.-.3*smoothstep(.55,.7,n2)));`)
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.21,.23)*(.8+.5*n2),smoothstep(.4,.6,gTar)*(1.-.3*smoothstep(.55,.7,n2)));
+        #ifdef NEAR
+          vec4 heat=texture2D(uHeat,((vW.xz+${HALF.toFixed(1)})/${CELL.toFixed(1)}+.5)/${V.toFixed(1)});
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.33)))*.85,uHeatOn*.7);
+          diffuseColor.rgb=mix(diffuseColor.rgb,heat.rgb,heat.a*uHeatOn);
+        #endif`)
       .replace('#include <normal_fragment_maps>', `
         { float amp=(1.-run)*(.55+gRock*2.6)*smoothstep(1500.,120.,length(vViewPosition));vec2 e=vec2(1.3,0.);
           float a=fbm(vW.xz*.13),dx=fbm((vW.xz+e.xy)*.13)-a,dz=fbm((vW.xz+e.yx)*.13)-a;
@@ -286,12 +292,13 @@ export function paintSurface(trails, plazas, roads) {
     data[k] = half((t.groom ? 1 : 0.8) * (1 - smooth(t.width / 2 - 1, t.width / 2 + 3, d)) + (d < t.width / 2 - 2 ? 0.001 : 0));
     data[k + 1] = half(side);
   });
-  for (const r of roads) strip(r.line, r.width / 2 + 2, (k, d) => { data[k + 3] = half(1 - smooth(r.width / 2 - 1, r.width / 2 + 2, d)); });
+  for (const r of roads) strip(r.line, r.width / 2 + 2, (k, d) => { data[k + 3] = Math.max(data[k + 3], half(1 - smooth(r.width / 2 - 1, r.width / 2 + 2, d))); });
   for (const p of plazas) for (let j = 0; j < MAP; j++) {
     const z = (j + 0.5) * px - HALF;
-    if (Math.abs(z - p.z) > p.r) continue;
-    for (let i = Math.max(0, ((p.x - p.r + HALF) / px) | 0); i < Math.min(MAP, (p.x + p.r + HALF) / px); i++) {
-      const x = (i + 0.5) * px - HALF, d = p.square ? Math.max(Math.abs(x - p.x), Math.abs(z - p.z) * 1.5) : Math.hypot(x - p.x, z - p.z);
+    if (Math.abs(z - p.z) > p.r * 1.25) continue;
+    for (let i = Math.max(0, ((p.x - p.r * 1.25 + HALF) / px) | 0); i < Math.min(MAP, (p.x + p.r * 1.25 + HALF) / px); i++) {
+      const x = (i + 0.5) * px - HALF, ox = x - p.x, oz = z - p.z, cos = Math.cos(p.rot || 0), sin = Math.sin(p.rot || 0);
+      const d = p.square ? Math.max(Math.abs(ox * cos - oz * sin), Math.abs(ox * sin + oz * cos) * 1.5) : Math.hypot(ox, oz);
       const q = (j * MAP + i) * 4 + (p.square ? 3 : 2);
       if (d < p.r) data[q] = Math.max(data[q], half(1 - smooth(p.r * (p.square ? 0.95 : 0.55), p.r, d)));   // positive half floats sort like integers
     }

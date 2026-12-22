@@ -84,6 +84,7 @@ export function closeDay() {
 export function nextMorning() {
   // Overnight weather and what it does to the snow.
   if (state.weather === 'snow') { state.fresh = 5 + Math.round(rnd() * 6); state.base += state.fresh * 0.5; } else state.fresh = Math.max(0, state.fresh - 3);
+  for (const t of state.trails) t.passes = t.groom || state.fresh > 4 ? 0 : (t.passes || 0) * 0.5;
   state.base = clamp(state.base - (state.weather === 'clear' ? 1.2 : 0.4) + (state.snowmaking ? 2 : 0), 8, 120);
   state.weather = state.tomorrow;
   state.tomorrow = ['clear', 'clear', 'cloud', 'snow', 'snow'][(rnd() * 5) | 0];

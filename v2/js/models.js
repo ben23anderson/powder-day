@@ -67,7 +67,7 @@ const SHELLS = {
     o.body.push(box(36, 0.5, 12, DARK, 0, 0.5, 13)); o.glass.push(prism(0.3, 5, 11, GLASS, 0, 8, 12.3, Math.PI / 2), box(12, 4, 0.3, GLASS, 0, 2, 12.2));
   },
   chalet(o) { wing(o, 13, 10, 2, 0, 0, 0, TIMBER); o.body.push(box(1.6, 11, 1.6, STONE, 4, 0, -2), box(11, 0.4, 3, DARK, 0, 0.5, 6.4)); },
-  parking(o) { o.body.push(box(6, 3, 4, TIMBER, 0, 0, -38), box(6.8, 0.6, 4.8, SNOW, 0, 3, -38)); }
+  parking(o) { o.body.push(box(4, 3, 6, TIMBER, -53, 0, 0), box(4.8, 0.6, 6.8, SNOW, -53, 3, 0)); }
 };
 const shellCache = {};
 
@@ -148,18 +148,18 @@ export function liftModel(lift) {
   return g;
 }
 
+export const JACKET_COLORS = JACKETS.map((c) => new T.Color(c));
 export const FLEET = 1100;           // most skier figures drawn at once
 
-// Skiers are drawn about twice life size so you can read them from across the valley.
+// Skiers are drawn about twice life size so you can read them from across the valley. Colours are set as they are drawn.
 export function skierMesh() {
+  // About 40 triangles each: a jacket, a helmet and a pair of skis.
   const g = T.mergeGeometries([
-    box(0.9, 1.5, 0.7, '#20262b', 0, 0.2, 0), box(1.2, 1.35, 0.85, '#ffffff', 0, 1.6, 0.1),
-    part(new T.IcosahedronGeometry(0.52, 1), '#e9edf0', 0, 3.4, 0.15), box(0.75, 0.28, 0.3, '#15191c', 0, 3.25, 0.5),
-    box(0.26, 0.12, 4, '#30383e', -0.4, 0.05, 0.2), box(0.26, 0.12, 4, '#30383e', 0.4, 0.05, 0.2),
-    box(0.08, 1.9, 0.08, '#30383e', -1, 0.3, 0.2), box(0.08, 1.9, 0.08, '#30383e', 1, 0.3, 0.2)
+    part(new T.CylinderGeometry(0.62, 0.42, 2.9, 5), '#ffffff', 0, 1.6, 0), part(new T.OctahedronGeometry(0.55), '#2a3238', 0, 3.5, 0.1),
+    box(1.1, 0.14, 4, '#30383e', 0, 0.05, 0.2)
   ]);
-  const m = new T.InstancedMesh(g, solid, FLEET), rnd = rng(3);
-  for (let i = 0; i < FLEET; i++) m.setColorAt(i, new T.Color(JACKETS[(rnd() * JACKETS.length) | 0]));
+  const m = new T.InstancedMesh(g, solid, FLEET);
+  m.instanceColor = new T.InstancedBufferAttribute(new Float32Array(FLEET * 3), 3);
   m.castShadow = true; m.frustumCulled = false;
   return m;
 }

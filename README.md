@@ -56,6 +56,7 @@ It is a prototype. It doesn't save, it has one mountain, and the prices are a fi
 | `js/data.js` | Lift and building types, stages, and the three starting resorts |
 | `js/resort.js` | What is built, and how lifts and trails connect |
 | `js/skiers.js` | Skiers: lines, chairs, runs, food and mood |
+| `js/lenses.js` | Map views: traffic, mood, food reach, snow and steepness |
 | `js/economy.js` | Demand, daily profit and loss, reputation and goals |
 | `js/ui.js`, `js/main.js` | Panels, build tools, camera and the frame loop |
 | `vendor/three.js` | [Three.js](https://threejs.org) 0.188, minified, with its map controls (MIT) |

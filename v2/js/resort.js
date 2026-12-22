@@ -1,6 +1,6 @@
 // The resort itself: what has been built, how it reshapes the mountain, and how lifts and runs connect.
 import * as T from '../vendor/three.js';
-import { terrain, heightAt, gradePad, gradeTrail, curve, shade, clamp, lerp, rng } from './terrain.js';
+import { terrain, HALF, SIZE, heightAt, gradeAt, gradePad, gradeTrail, curve, shade, clamp, lerp, rng } from './terrain.js';
 import { view, refreshGround, paintSurface, plantForest } from './scene.js';
 import { buildingModel, liftModel, lampPosts, plazaModel, carMesh } from './models.js';
 import { LIFTS, BUILDINGS, PLAZA, ROAD, CHALETS, RESORTS } from './data.js';
@@ -39,12 +39,68 @@ export function rebuild() {
   refreshGround();
   const lots = state.buildings.filter((b) => b.type === 'parking');
   const pads = state.buildings.filter((b) => b.type !== 'parking').map((b) => ({ x: b.x, z: b.z, r: BUILDINGS[b.type].r + 8 }));
-  const drives = lots.map((b) => ({ line: [[-262, 930], [b.x, b.z]], width: 8 }));
   const homes = chalets().map((c) => ({ x: c[0], z: c[1], r: 13 }));
-  paintSurface(state.trails, [PLAZA, ...pads, ...homes, ...lots.map((b) => ({ x: b.x, z: b.z, r: 48, square: true }))], [{ line: curve(ROAD), width: 11 }, ...drives]);
+  paintSurface(state.trails, [PLAZA, ...pads, ...homes, ...lots.map((b) => ({ x: b.x, z: b.z, r: 48, square: true, rot: b.rot }))], layRoads(lots));
   plantForest(underLift);
   showModels();
   view.shadowAge = 99;
+}
+
+const LANE = 10, W = SIZE / LANE;     // road planning grid, metres per square
+/** @private Join each lot to the road by the easiest way round. Lots share a road wherever they can,
+    and roads never cross a building, a lot or the village square. */
+function layRoads(lots) {
+  const cost = new Float32Array(W * W), spot = (i) => [(i % W + 0.5) * LANE - HALF, ((i / W | 0) + 0.5) * LANE - HALF];
+  const cell = (x, z) => clamp((z + HALF) / LANE | 0, 0, W - 1) * W + clamp((x + HALF) / LANE | 0, 0, W - 1);
+  const round = (x, z, r, c) => { for (let q = -r; q <= r; q += 5) for (let p = -r; p <= r; p += 5) if (p * p + q * q <= r * r) { const k = cell(x + p, z + q); cost[k] = Math.max(cost[k], c); } };
+  for (let i = 0; i < cost.length; i++) cost[i] = 1 + gradeAt(...spot(i)) * 4;
+  for (const t of state.trails) for (const p of t.line) round(p[0], p[1], t.width / 2 + 4, 12);
+  for (const b of state.buildings) if (b.type !== 'parking') round(b.x, b.z, BUILDINGS[b.type].r + 4, Infinity);
+  for (const c of chalets()) round(c[0], c[1], 14, Infinity);
+  round(PLAZA.x, PLAZA.z, 70, Infinity);
+  const from = (b, ox, oz) => [b.x + ox * Math.cos(b.rot) + oz * Math.sin(b.rot), b.z - ox * Math.sin(b.rot) + oz * Math.cos(b.rot)];
+  for (const b of lots) for (let ox = -54; ox <= 54; ox += 5) for (let oz = -38; oz <= 38; oz += 5) cost[cell(...from(b, ox, oz))] = Infinity;
+  const main = curve(ROAD), network = main.map((p) => cell(...p)), roads = [{ line: main, width: 11 }];
+  for (const b of lots) {
+    const gates = [-46, 46].map((oz) => cell(...from(b, 0, oz))), best = new Float32Array(W * W).fill(Infinity), back = new Int32Array(W * W).fill(-1), heap = [];
+    const push = (k, c) => { let i = heap.push([c, k]) - 1; while (i && heap[(i - 1) >> 1][0] > heap[i][0]) { const p = (i - 1) >> 1; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+    const pop = () => { const top = heap[0], end = heap.pop(); if (heap.length) { heap[0] = end; for (let i = 0; ;) { let m = i; for (const c of [2 * i + 1, 2 * i + 2]) if (c < heap.length && heap[c][0] < heap[m][0]) m = c; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+    for (const k of network) { best[k] = 0; push(k, 0); }
+    let end = -1;
+    while (heap.length && end < 0) {
+      const [c, k] = pop();
+      if (gates.includes(k)) end = k;
+      if (c > best[k]) continue;
+      const x = k % W, z = k / W | 0;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        if (x + dx < 0 || z + dz < 0 || x + dx >= W || z + dz >= W) continue;
+        const n = (z + dz) * W + x + dx, to = c + cost[n] * (dx && dz ? 1.414 : 1);
+        if (to < best[n]) { best[n] = to; back[n] = k; push(n, to); }
+      }
+    }
+    if (end < 0) continue;               // walled in, so it stays a walk-in lot
+    const path = [];
+    for (let k = end; k >= 0; k = back[k]) path.push(k);
+    const side = end === gates[0] ? -1 : 1, bends = [];
+    // Pull the route tight: from each bend, head straight for the farthest point with a clear run to it.
+    for (let i = 0; i < path.length;) {
+      bends.push(spot(path[i]));
+      let next = i + 1;
+      for (let j = i + 2; j < path.length; j++) {
+        const [ax, az] = spot(path[i]), [cx, cz] = spot(path[j]), n = Math.ceil(near(ax, az, cx, cz) / 4);
+        if (Array.from({ length: n }, (_, q) => cost[cell(lerp(ax, cx, q / n), lerp(az, cz, q / n))]).every((c) => c < 8)) next = j;
+      }
+      i = next;
+    }
+    // Later lots may join anywhere along the road as built. Ground beside a road costs more, so
+    // they join it instead of running a second road next to it.
+    for (let i = 0; i < bends.length - 1; i++) for (let q = 0; q <= 1; q += 0.02) network.push(cell(lerp(bends[i][0], bends[i + 1][0], q), lerp(bends[i][1], bends[i + 1][1], q)));
+    for (const k of network) { const [x, z] = spot(k); for (let q = -30; q <= 30; q += 10) for (let r = -30; r <= 30; r += 10) { const n = cell(x + q, z + r); if (cost[n] < 4) cost[n] = 4; } }
+    for (const k of network) if (cost[k] < 8) cost[k] = 1;
+    roads.push({ line: [from(b, 0, side * 28), ...bends], width: 9 });
+  }
+  state.roads = roads;
+  return roads;
 }
 
 /** @private Homes built so far, leaving out any whose spot you have built on. */
@@ -100,6 +156,7 @@ function measureTrail(t) {
   t.steep = steepest(t.line, t.y);
   t.level = rate(t.steep);
   t.count = 0;
+  t.cells = null;
 }
 export function steepest(line, y) {
   let max = 0;
@@ -139,7 +196,7 @@ function connect() {
 function showModels() {
   if (view.built) view.scene.remove(view.built);
   const g = view.built = new T.Group();
-  for (const b of state.buildings) { const m = buildingModel(b.type); m.position.set(b.x, b.y, b.z); m.rotation.y = b.rot; g.add(m); }
+  for (const b of state.buildings) { const m = buildingModel(b.type); m.position.set(b.x, b.y, b.z); m.rotation.y = b.rot; m.userData.building = b; b.model = m; g.add(m); }
   for (const l of state.lifts) g.add(liftModel(l));
   for (const [x, z, rot] of chalets()) { const m = buildingModel('chalet'); m.position.set(x, heightAt(x, z), z); m.rotation.y = rot; g.add(m); }
   g.add(plazaModel({ x: PLAZA.x, z: PLAZA.z + 20, y: heightAt(PLAZA.x, PLAZA.z + 20) }));
@@ -148,11 +205,14 @@ function showModels() {
   g.add(lampPosts(lamps));
   // Parking bays: four rows a lot. The day fills them up.
   const bays = [], rnd = rng(21), lots = state.buildings.filter((b) => b.type === 'parking');
-  for (const b of lots) for (let row = 0; row < 4; row++) for (let i = 0; i < 26; i++) bays.push([b.x - 40 + i * 3.2, b.z - 22 + row * 14, b.y, rnd()]);
+  for (const b of lots) for (let row = 0; row < 4; row++) for (let i = 0; i < 26; i++) {
+    const ox = -40 + i * 3.2, oz = -22 + row * 14, cos = Math.cos(b.rot), sin = Math.sin(b.rot);
+    if (Math.abs(ox) > 6) bays.push([b.x + ox * cos + oz * sin, b.z - ox * sin + oz * cos, b.y, rnd(), b.rot]);   // the middle stays clear to drive in
+  }
   bays.sort((a, b) => a[3] - b[3]);
   view.cars = carMesh(Math.max(1, bays.length));
   const o = new T.Object3D();
-  bays.forEach(([x, z, y, r], i) => { o.position.set(x, y, z); o.rotation.y = r < 0.5 ? 0 : Math.PI; o.updateMatrix(); view.cars.setMatrixAt(i, o.matrix); });
+  bays.forEach(([x, z, y, r, rot], i) => { o.position.set(x, y, z); o.rotation.y = rot + (r < 0.5 ? 0 : Math.PI); o.updateMatrix(); view.cars.setMatrixAt(i, o.matrix); });
   view.cars.userData.bays = bays.length;
   g.add(view.cars);
   view.scene.add(g);

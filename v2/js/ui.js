@@ -1,11 +1,12 @@
-// The panels: top bar, resort pages, build tray, follow card and the evening report.
+// The panels: top bar, resort pages, the tray for building, selecting and views, and the evening report.
 import { state, openTrails, countOf } from './resort.js';
 import { crowd, onHill, averageMood, FIG } from './skiers.js';
 import { fairPrice, demand, goals, loanLimit, parkingCap, COSTS, DAY_SPEED } from './economy.js';
 import { LIFTS, BUILDINGS, LEVELS, STAGES } from './data.js';
+import { LENSES, conditionName, FOOD_REACH } from './lenses.js';
 
 export const $ = (id) => document.getElementById(id);
-export const ui = { tab: 'mountain', speed: 1, act: {} };   // main.js fills `act` with what buttons do
+export const ui = { tab: 'mountain', speed: 1, labels: 'all', lens: null, pick: null };
 
 export const money = (v) => (v < 0 ? '−' : '') + '$' + (Math.abs(v) >= 1e6 ? (Math.abs(v) / 1e6).toFixed(2) + 'M' : Math.round(Math.abs(v)).toLocaleString('en-US'));
 const feet = (m) => Math.round(m * 3.281).toLocaleString('en-US') + ' ft';
@@ -27,14 +28,15 @@ export function drawSpeed() {
   $('speed').innerHTML = [[0, 'Ⅱ', 'Pause'], [1, '1×', 'Normal'], [3, '3×', 'Fast'], [8, '8×', 'Fastest']].map(([v, t, n]) => `<button data-do="speed" data-v="${v}" aria-label="${n}" class="${ui.speed === v ? 'on' : ''}">${t}</button>`).join('');
 }
 
+export const lineText = (l) => { const w = l.queue.length / LIFTS[l.type].seats * LIFTS[l.type].gap / LIFTS[l.type].speed * DAY_SPEED * 60; return !l.open ? 'closed' : w < 1 ? 'no line' : `${Math.round(w)} min line`; };
+
 const PAGES = {
   mountain() {
-    const line = (l) => { const w = l.queue.length / LIFTS[l.type].seats * LIFTS[l.type].gap / LIFTS[l.type].speed * DAY_SPEED * 60; return !l.open ? 'closed' : w < 1 ? 'no line' : `${Math.round(w)} min line`; };
     const dead = state.trails.filter((t) => t.dead).length;
     return `<h2>${openTrails().length} of ${state.trails.length} trails open</h2>
     <p>${Math.round(state.fresh)} in of new snow. ${SKY[state.tomorrow]} tomorrow.${dead ? ` ${dead} trail${dead > 1 ? 's lead' : ' leads'} nowhere yet.` : ''}</p>
-    <h3>Lifts</h3>${state.lifts.map((l, i) => `<div class="row"><span class="sign">${l.type === 'gondola' ? '▣' : '⌶'}</span><button class="go" data-do="look" data-k="lifts" data-v="${i}">${l.name}<small>${LIFTS[l.type].name}, ${line(l)}</small></button><button class="pill ${l.open ? 'on' : 'shut'}" data-do="toggle" data-k="lifts" data-v="${i}">${l.open ? 'Open' : 'Closed'}</button></div>`).join('')}
-    <h3>Trails</h3>${state.trails.map((t, i) => `<div class="row"><span class="sign" style="color:${LEVELS[t.level].color}" title="${LEVELS[t.level].name}">${LEVELS[t.level].sign}</span><button class="go" data-do="look" data-k="trails" data-v="${i}">${t.name}<small>${t.dead ? 'Doesn’t reach a lift' : `${feet(t.length)}, ${Math.round(t.steep * 100)}% steepest`}</small></button><span class="btns"><button class="pill ${t.groom ? 'on' : ''}" data-do="groom" data-v="${i}" aria-pressed="${t.groom}">Groom</button><button class="pill ${t.open ? 'on' : 'shut'}" data-do="toggle" data-k="trails" data-v="${i}">${t.open ? 'Open' : 'Closed'}</button></span></div>`).join('')}`;
+    <h3>Lifts</h3>${state.lifts.map((l, i) => `<div class="row plain"><button class="go" data-do="look" data-k="lifts" data-v="${i}">${l.name}<small>${LIFTS[l.type].name}, ${lineText(l)}</small></button><button class="pill ${l.open ? 'on' : 'shut'}" data-do="toggle" data-k="lifts" data-v="${i}">${l.open ? 'Open' : 'Closed'}</button></div>`).join('')}
+    <h3>Trails</h3>${state.trails.map((t, i) => `<div class="row"><span class="sign" style="color:${LEVELS[t.level].color}" title="${LEVELS[t.level].name}">${LEVELS[t.level].sign}</span><button class="go" data-do="look" data-k="trails" data-v="${i}">${t.name}<small>${t.dead ? 'Doesn’t reach a lift' : `${LEVELS[t.level].name}, ${feet(t.length)}`}</small></button><span class="btns"><button class="pill ${t.groom ? 'on' : ''}" data-do="groom" data-v="${i}" aria-pressed="${t.groom}">${t.groom ? 'Groomed' : 'Natural'}</button><button class="pill ${t.open ? 'on' : 'shut'}" data-do="toggle" data-k="trails" data-v="${i}">${t.open ? 'Open' : 'Closed'}</button></span></div>`).join('')}`;
   },
   money() {
     const fair = fairPrice(), t = state.today, l = state.last, net = (d) => Object.keys(NAMES).reduce((s, k) => s + (COSTS.includes(k) ? -d[k] : d[k]), 0);
@@ -73,34 +75,67 @@ export function drawPanel() {
 }
 
 const ICON = {
-  look: 'M12 3v18M3 12h18M12 3l-3 3m3-3 3 3M12 21l-3-3m3 3 3-3M3 12l3-3m-3 3 3 3M21 12l-3-3m3 3-3 3',
+  look: 'M5 3l14 8-6 2-2 6z',
   lift: 'M3 8 21 3M12 5.5V11M7 11h10v5H7zM7 19h10', trail: 'M14 3c-6 3 4 6-2 9s-6 5-1 9M19 3c-5 4 4 6-1 10s-6 4-3 8', building: 'M3 12 12 4l9 8M6 10v10h12V10M10 20v-5h4v5',
-  map: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14', follow: 'M12 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM8 13l4-3 4 3M12 10v5l-3 5M12 15l3 5M4 21l16-1'
+  views: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14'
 };
 export function drawDock() {
-  $('dock').innerHTML = [['look', 'Look'], ['lift', 'Lift'], ['trail', 'Trail'], ['building', 'Building'], ['map', 'Map'], ['follow', 'Follow']]
-    .map(([k, n]) => `<button data-do="tool" data-v="${k}" class="${ui.tool === k || (k === 'map' && ui.map) || (k === 'follow' && ui.follow) ? 'on' : ''} ${k === 'map' ? 'cut' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>${n}</button>`).join('');
+  $('dock').innerHTML = [['look', 'Select'], ['lift', 'Lift'], ['trail', 'Trail'], ['building', 'Building'], ['views', 'Views']]
+    .map(([k, n]) => `<button data-do="tool" data-v="${k}" class="${ui.tool === k ? 'on' : ''} ${k === 'views' ? 'cut' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>${n}</button>`).join('');
 }
 
-// The build tray. `tip` is live guidance: { text, bad, ok } where ok is the confirm button's label.
+// The tray below the map. It holds one thing at a time: a build in progress, the views, or whatever you selected.
+// `tip` is live guidance for a build: { text, bad, ok } where ok is the confirm button's label.
 export function drawTray(tip) {
-  const t = $('tray');
-  t.hidden = ui.tool === 'look';
-  if (t.hidden) return;
+  const t = $('tray'), html = ui.tool === 'views' ? viewsHtml() : ui.tool !== 'look' ? buildHtml(tip) : ui.pick ? pickHtml(ui.pick) : '';
+  const row = t.querySelector('.kinds'), was = row ? row.scrollLeft : 0;
+  t.hidden = !html;
+  t.innerHTML = html;
+  if (t.querySelector('.kinds')) t.querySelector('.kinds').scrollLeft = was;
+}
+
+/** @private */
+function buildHtml(tip) {
   const kinds = ui.tool === 'lift' ? Object.entries(LIFTS).map(([k, d]) => [k, d.name, `${money(d.cost)} + ${money(d.perM)}/m`, d.stage])
     : ui.tool === 'building' ? Object.entries(BUILDINGS).map(([k, d]) => [k, d.name, `${money(d.cost)}. ${d.note}`, d.stage])
-      : [[26, 'Narrow', '26 m wide'], [36, 'Standard', '36 m wide'], [48, 'Boulevard', '48 m wide']];
-  // Once you start placing, the choices fold away so they don't cover the hill.
-  t.innerHTML = `<div class="kinds" ${tip.placing ? 'hidden' : ''}>${kinds.map(([k, n, note, st]) => `<button data-do="kind" data-v="${k}" class="${String(ui.kind) === String(k) ? 'on' : ''}" ${st > state.stage ? 'disabled' : ''}>${n}<small>${st > state.stage ? `Unlocks at ${STAGES[st].name}` : note}</small></button>`).join('')}</div>
-  <div class="tip"><p id="tip" class="${tip.bad ? 'bad' : ''}">${tip.text}</p>${tip.ok ? `<button class="wide" data-do="confirm" ${tip.bad ? 'disabled' : ''}>${tip.ok}</button>` : ''}<button class="wide quiet" data-do="cancel">Cancel</button></div>`;
+      : ui.tool === 'trail' ? [[26, 'Narrow', '26 m wide'], [36, 'Standard', '36 m wide'], [48, 'Boulevard', '48 m wide']] : [];
+  const turn = ui.tool === 'building' || ui.tool === 'move';
+  // Once a lift or trail is under way the choices fold away so they don't cover the hill.
+  return `${tip.placing || ui.tool === 'move' ? '' : `<div class="kinds">${kinds.map(([k, n, note, st]) => `<button data-do="kind" data-v="${k}" class="${String(ui.kind) === String(k) ? 'on' : ''}" ${st > state.stage ? 'disabled' : ''}>${n}<small>${st > state.stage ? `Unlocks at ${STAGES[st].name}` : note}</small></button>`).join('')}</div>`}
+  <p id="tip" class="facts ${tip.bad ? 'bad' : ''}" style="margin-top:8px">${tip.text}</p>
+  <div class="acts">${turn ? '<button data-do="turn" data-v="1">Turn left</button><button data-do="turn" data-v="-1">Turn right</button>' : ''}${tip.placing ? '<button data-do="back">Undo point</button>' : ''}<button data-do="cancel">Cancel</button>${tip.ok ? `<button class="main" data-do="confirm" ${tip.bad ? 'disabled' : ''}>${tip.ok}</button>` : ''}</div>`;
 }
 
-export function drawFollow() {
-  const s = ui.follow, el = $('follow');
-  el.hidden = !s;
-  if (!s) return;
-  const doing = { queue: `In line at ${s.lift?.name}`, ride: `Riding ${s.lift?.name}`, ski: `Skiing ${s.trail?.name}`, inside: 'Inside, warming up', move: s.leaving ? 'Heading to the car' : 'On the move', gone: 'Gone home' }[s.mode];
-  el.innerHTML = `<h2>${s.name}</h2><p>${['Beginner', 'Intermediate', 'Expert'][s.skill]}, ${s.runs} run${s.runs === 1 ? '' : 's'} today</p><q>${s.thought}</q><p>${doing}. Mood ${Math.round(s.mood)}%.</p><button class="wide quiet" style="margin-top:10px" data-do="unfollow">Stop following</button>`;
+/** @private */
+function viewsHtml() {
+  const pills = (act, now, list) => `<div class="acts" style="margin-top:0">${list.map(([k, n]) => `<button data-do="${act}" data-v="${k}" class="${now === k ? 'on' : ''}" ${now === undefined ? '' : `aria-pressed="${now === k}"`}>${n}</button>`).join('')}</div>`;
+  return `<h3>Color the mountain by</h3><div class="kinds"><button data-do="lens" data-v="" class="${ui.lens ? '' : 'on'}">Normal<small>Just the snow</small></button>${Object.entries(LENSES).map(([k, l]) => `<button data-do="lens" data-v="${k}" class="${ui.lens === k ? 'on' : ''}">${l.name}<small>${l.note}</small></button>`).join('')}</div>
+  <h3>Look from</h3>${pills('camera', undefined, [['front', 'Front'], ['above', 'Overhead'], ['village', 'Village'], ['summit', 'Summit']])}
+  <h3>Labels</h3>${pills('labels', ui.labels, [['all', 'Everything'], ['lifts', 'Lifts only'], ['off', 'None']])}`;
+}
+
+/** @private The card for a selected building, lift or trail. */
+function pickHtml({ kind, item }) {
+  const acts = [], b = kind === 'buildings' && BUILDINGS[item.type];
+  let name = item.name, facts;
+  if (b) {
+    name = b.name;
+    facts = b.food ? `${(item.inside || 0) * FIG} of ${b.seats} seats taken. Feeds skiers within ${FOOD_REACH} m. Costs ${money(b.run)} a day.` : `${b.note}. Costs ${money(b.run)} a day.`;
+    acts.push('<button class="main" data-do="move">Move</button>', '<button data-do="turn" data-v="1">Turn left</button>', '<button data-do="turn" data-v="-1">Turn right</button>');
+  } else {
+    facts = kind === 'lifts' ? `${LIFTS[item.type].name}, ${lineText(item)}. ${feet(item.len)} long, ${feet(item.drop)} of vertical.`
+      : `${LEVELS[item.level].sign} ${LEVELS[item.level].name}, ${Math.round(item.steep * 100)}% at its steepest. ${conditionName(item)}, ${(item.count * FIG).toLocaleString('en-US')} people on it now.${item.dead ? ' It doesn’t reach a lift.' : ''}`;
+    acts.push(`<button data-do="pickOpen" class="${item.open ? 'on' : ''}">${item.open ? 'Open' : 'Closed'}</button>`);
+    if (kind === 'trails') acts.push(`<button data-do="pickGroom" class="${item.groom ? 'on' : ''}">${item.groom ? 'Groomed nightly' : 'Left natural'}</button>`);
+  }
+  acts.push(`<button class="danger" data-do="remove">${ui.sure ? 'Tap again to remove' : 'Remove'}</button>`);
+  return `<div class="headline"><div><h2>${name}</h2><p class="facts">${facts}</p></div><button class="x" data-do="cancel" aria-label="Close">×</button></div><div class="acts">${acts.join('')}</div>`;
+}
+
+export function drawLegend() {
+  const l = LENSES[ui.lens], el = $('legend');
+  el.hidden = !l;
+  if (l) el.innerHTML = `<b>${l.name}</b>${l.legend.map(([c, n]) => `<span><i style="background:${c}"></i>${n}</span>`).join('')}<button data-do="lens" data-v="" aria-label="Back to normal view">×</button>`;
 }
 
 export function drawReport() {

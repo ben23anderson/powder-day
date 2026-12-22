@@ -6,7 +6,8 @@ import { STYLES } from './buildings.js';
 import { GROUPS, spec, specOf, LIFTS, BUILDINGS, LEVELS, STAGES } from './data.js';
 import { LENSES, condition, conditionName } from './lenses.js';
 import { planMeals, broughtBy } from './meals.js';
-import { liftPrice, lightPrice } from './edit.js';
+import { RUNS, runOf } from './runs.js';
+import { liftPrice, lightPrice, trailPrice } from './edit.js';
 import { CAT, catCount, catWork, catFor, dayPrice, dayMinutes, groomPlan, groomedShare, nightOn, patrol, patrolShare, patrolled, parkCover } from './ops.js';
 import { nextLine, eventsPage, starsHtml, seasonHtml, eventResult, tomorrowHtml } from './season-ui.js';
 import { stars, held, SEASON, EVENTS, planned, standsFor } from './events.js';
@@ -44,9 +45,9 @@ export const lineText = (l) => { const w = lineWait(l) * DAY_SPEED * 60; return 
 
 /** @private Runs skied down to ice, and a snowcat for each. */
 function wornHtml() {
-  const runs = openTrails().filter((t) => condition(t) === 3 || catFor(t));
+  const runs = openTrails().filter((t) => (condition(t) === 3 && t.style !== 'glade') || catFor(t));
   if (!runs.length || state.night) return '';
-  return `<h3>Skied off</h3><p>A snowcat can fix a run while guests ski, but it takes up half the width. Close the run first and it works faster.</p>${runs.map((t) => { const c = catFor(t); return `<div class="row plain"><button class="go" data-do="look" data-k="trails" data-v="${state.trails.indexOf(t)}">${t.name}<small>${c ? catText(c) : `About ${dayMinutes(t)} minutes, ${money(dayPrice(t))}`}</small></button>${c ? '' : `<button class="pill on" data-do="groomNow" data-v="${state.trails.indexOf(t)}">Groom now</button>`}</div>`; }).join('')}`;
+  return `<h3>Needs a snowcat</h3><p>A snowcat can fix a run while guests ski, but it takes up half the width. Close the run first and it works faster.</p>${runs.map((t) => { const c = catFor(t); return `<div class="row plain"><button class="go" data-do="look" data-k="trails" data-v="${state.trails.indexOf(t)}">${t.name}<small>${c ? catText(c) : `About ${dayMinutes(t)} minutes, ${money(dayPrice(t))}`}</small></button>${c ? '' : `<button class="pill on" data-do="groomNow" data-v="${state.trails.indexOf(t)}">${t.style ? 'Trim' : 'Groom'} now</button>`}</div>`; }).join('')}`;
 }
 /** @private */
 const catText = (c) => (c.step === 'out' ? 'Snowcat on its way' : `Grooming, ${Math.round(c.u * 100)}% done`);
@@ -71,7 +72,7 @@ const PAGES = {
     <p>${Math.round(state.base)} in base, ${Math.round(state.fresh)} in of new snow. ${SKY[state.tomorrow]} tomorrow.${dead ? ` ${dead} trail${dead > 1 ? 's lead' : ' leads'} nowhere yet.` : ''}</p>
     ${wornHtml()}${crewsHtml()}
     <h3>Lifts</h3>${state.lifts.map((l, i) => `<div class="row plain"><button class="go" data-do="look" data-k="lifts" data-v="${i}">${l.name}<small>${LIFTS[l.type].name}, ${leadsOn(l) ? lineText(l) : 'no run from the top'}${l.event ? ', event only' : ''}</small></button><button class="pill ${l.open ? 'on' : 'shut'}" data-do="toggle" data-k="lifts" data-v="${i}">${l.open ? 'Open' : 'Closed'}</button></div>`).join('')}
-    <h3>Trails</h3>${state.trails.map((t, i) => `<div class="row"><span class="sign" style="color:${LEVELS[t.level].color}" title="${LEVELS[t.level].name}">${LEVELS[t.level].sign}</span><button class="go" data-do="look" data-k="trails" data-v="${i}">${t.name}<small>${t.dead ? 'Doesn’t reach a lift' : `${LEVELS[t.level].name}, ${feet(t.length)}${t.lit ? ', lit' : ''}`}</small></button><span class="btns"><button class="pill ${t.groom ? 'on' : ''}" data-do="groom" data-v="${i}" aria-pressed="${t.groom}">${t.groom ? 'Groomed' : 'Natural'}</button><button class="pill ${t.open ? 'on' : 'shut'}" data-do="toggle" data-k="trails" data-v="${i}">${t.open ? 'Open' : 'Closed'}</button></span></div>`).join('')}`;
+    <h3>Trails</h3>${state.trails.map((t, i) => `<div class="row"><span class="sign" style="color:${LEVELS[t.level].color}" title="${LEVELS[t.level].name}">${LEVELS[t.level].sign}</span><button class="go" data-do="look" data-k="trails" data-v="${i}">${t.name}<small>${t.dead ? 'Doesn’t reach a lift' : `${LEVELS[t.level].name}, ${t.style ? `${runOf(t).name.toLowerCase()}, ` : ''}${feet(t.length)}${t.lit ? ', lit' : ''}`}</small></button><span class="btns">${t.style === 'glade' ? '' : `<button class="pill ${t.groom ? 'on' : ''}" data-do="groom" data-v="${i}" aria-pressed="${t.groom}">${t.style ? (t.groom ? 'Trimmed' : 'Untrimmed') : t.groom ? 'Groomed' : 'Natural'}</button>`}<button class="pill ${t.open ? 'on' : 'shut'}" data-do="toggle" data-k="trails" data-v="${i}">${t.open ? 'Open' : 'Closed'}</button></span></div>`).join('')}`;
   },
   money() {
     const fair = fairPrice(), t = state.today, l = state.last, net = (d) => Object.keys(NAMES).reduce((s, k) => s + (COSTS.includes(k) ? -d[k] : d[k]), 0);
@@ -175,6 +176,10 @@ function gripHtml(type, price) {
   return `<div class="acts"><button data-do="grip" class="${d.slow ? 'on' : ''}" aria-pressed="${!!d.slow}" ${shut ? 'disabled' : ''}>${shut ? `High-speed chairs unlock at ${STAGES[LIFTS[to].stage].name}` : d.slow ? `High-speed is on${price ? `. Switch to fixed-grip${cost}` : ''}` : `Make it high-speed${cost}`}</button></div>`;
 }
 
+/** @private The kinds of run, with what each costs from here. */
+function runsHtml(now, price) {
+  return `<div class="kinds slim">${Object.entries(RUNS).map(([k, r]) => { const on = k === (now || 'open'), c = price && !on ? Math.round(price(k)) : 0; return `<button data-do="run" data-v="${k}" class="${on ? 'on' : ''}" aria-pressed="${on}" ${price && on ? 'disabled' : ''}>${r.name}<small>${c ? `${c > 0 ? '+' : ''}${money(c)}` : r.note}</small></button>`; }).join('')}</div>`;
+}
 /** @private */
 function buildHtml(tip) {
   const kinds = ui.tool === 'lift' ? liftKinds(ui.kind).map(([k, d]) => [k, d.name, `${money(d.cost)} + ${money(d.perM)}/m${d.note ? `. ${d.note}` : ''}`, d.stage])
@@ -183,7 +188,7 @@ function buildHtml(tip) {
   const turn = ui.tool === 'building';
   // Once a lift or trail is under way the choices fold away so they don't cover the hill.
   return `${turn ? `<div class="acts groups">${Object.entries(GROUPS).map(([k, n]) => `<button data-do="group" data-v="${k}" class="${ui.group === k ? 'on' : ''}" aria-pressed="${ui.group === k}">${n}</button>`).join('')}</div>` : ''}${tip.placing ? '' : `<div class="kinds">${kinds.map(([k, n, note, st]) => `<button data-do="kind" data-v="${k}" class="${String(ui.kind) === String(k) ? 'on' : ''}" ${st > state.stage ? 'disabled' : ''}>${n}<small>${st > state.stage ? `Unlocks at ${STAGES[st].name}` : note}</small></button>`).join('')}</div>`}
-  <p id="tip" class="facts ${tip.bad ? 'bad' : ''}" style="margin-top:8px">${tip.text}</p>
+  ${ui.tool === 'trail' && !tip.placing ? runsHtml(ui.run) : ''}<p id="tip" class="facts ${tip.bad ? 'bad' : ''}" style="margin-top:8px">${tip.text}</p>
   ${ui.tool === 'lift' && !tip.placing ? gripHtml(ui.kind) : ''}<div class="acts">${turn ? '<button data-do="turn" data-v="1">Turn left</button><button data-do="turn" data-v="-1">Turn right</button>' + `<button data-do="nextStyle">Style: ${STYLES[state.style].name}</button>` : ''}${tip.placing ? '<button data-do="back">Undo point</button>' : ''}<button data-do="cancel">Cancel</button>${tip.ok ? `<button class="main" data-do="confirm" ${tip.bad ? 'disabled' : ''}>${tip.ok}</button>` : ''}</div>`;
 }
 
@@ -289,13 +294,14 @@ function pickHtml({ kind, item }) {
     const list = kind === 'lifts' ? liftKinds(item.type).filter(([, d]) => !d.surface || item.len <= d.max).map(([k, d]) => [k, d.name, d.stage > state.stage ? `Unlocks at ${STAGES[d.stage].name}` : k === now ? `${d.seats} seat${d.seats > 1 ? 's' : ''}` : `${price(k) > 0 ? '+' : ''}${money(price(k))}`, d.stage > state.stage])
       : [[26, 'Narrow'], [36, 'Standard'], [48, 'Boulevard']].map(([k, n]) => { const d = (k - item.width) * item.line.length * 6; return [k, n, Math.abs(d) < 1 ? `${k} m wide` : `${d > 0 ? '+' : ''}${money(d)}`]; });
     chips = `<div class="kinds slim">${list.map(([k, n, note, shut]) => `<button data-do="upgrade" data-v="${k}" class="${k === now ? 'on' : ''}" ${shut || k === now ? 'disabled' : ''}>${n}<small>${note}</small></button>`).join('')}</div>`;
-    if (kind === 'trails') acts.push(`<button class="main" data-do="park">${item.feats.length ? `Park: ${item.park.word}` : 'Build a park here'}</button>`);
-    if (kind === 'trails' && !item.dead && condition(item) > 1 && !catFor(item) && !state.night) acts.push(`<button data-do="groomNow">Groom now, ${money(dayPrice(item))}</button>`);
+    if (kind === 'trails' && !item.feats.length) chips += runsHtml(item.style, (k) => trailPrice(item.line, item.width, k) - trailPrice(item.line, item.width, item.style));
+    if (kind === 'trails' && !item.style) acts.push(`<button class="main" data-do="park">${item.feats.length ? `Park: ${item.park.word}` : 'Build a park here'}</button>`);
+    if (kind === 'trails' && !item.dead && item.style !== 'glade' && condition(item) > (item.style ? 2 : 1) && !catFor(item) && !state.night) acts.push(`<button data-do="groomNow">${item.style ? 'Trim' : 'Groom'} now, ${money(dayPrice(item))}</button>`);
     if (kind === 'lifts') chips += gripHtml(item.type, price);
     if (ui.bend != null) acts.push('<button class="main" data-do="removeBend">Remove this bend</button>');
     acts.push(`<button data-do="pickOpen" class="${item.open ? 'on' : ''}">${item.open ? 'Open' : 'Closed'}</button>`);
     if (kind === 'lifts' && (item.event || planned())) acts.push(`<button data-do="reserve" data-v="${state.lifts.indexOf(item)}" class="${item.event ? 'on' : ''}" aria-pressed="${!!item.event}">For event only</button>`);
-    if (kind === 'trails') acts.push(`<button data-do="pickGroom" class="${item.groom ? 'on' : ''}">${item.groom ? 'Groomed nightly' : 'Left natural'}</button>`, `<button data-do="light" class="${item.lit ? 'on' : ''}" aria-pressed="${!!item.lit}">${item.lit ? `Lit until 9 PM. Remove, +${money(lightPrice(item.line))}` : `Add lights, ${money(lightPrice(item.line))}`}</button>`);
+    if (kind === 'trails') acts.push(item.style === 'glade' ? '' : `<button data-do="pickGroom" class="${item.groom ? 'on' : ''}">${item.style ? (item.groom ? 'Trimmed when too big' : 'Never trimmed') : item.groom ? 'Groomed nightly' : 'Left natural'}</button>`, `<button data-do="light" class="${item.lit ? 'on' : ''}" aria-pressed="${!!item.lit}">${item.lit ? `Lit until 9 PM. Remove, +${money(lightPrice(item.line))}` : `Add lights, ${money(lightPrice(item.line))}`}</button>`);
   }
   if (!(b && ui.styles)) acts.push('<button class="danger" data-do="remove">Remove</button>');
   return `<div class="headline"><div>${b ? `<h2>${b.name}</h2>` : `<input type="text" id="rename" value="${item.name.replace(/"/g, '&quot;')}" maxlength="24" aria-label="Name">`}<p class="facts ${ui.live?.bad ? 'bad' : ''}">${ui.live ? ui.live.text : facts}</p></div><button class="x" data-do="cancel" aria-label="Close">×</button></div>${ui.live ? '' : `${chips}<div class="acts">${acts.join('')}</div>`}`;

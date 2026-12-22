@@ -3,6 +3,7 @@ import { heightAt } from './terrain.js';
 import { state, openTrails } from './resort.js';
 import { specOf } from './data.js';
 import { featSpot } from './park.js';
+import { tooBig, trimmed } from './runs.js';
 import { roped, held, perk, reserved } from './events.js';
 
 export const CAT = { cost: 20000, run: 350, range: 2000 };   // `range`: metres of standard-width run one cat grooms in a night
@@ -21,7 +22,7 @@ export const catWork = (t) => t.length * t.width / 36;
 // Who grooms what tonight. The most skied runs go first, each to the shed in reach with the most range left.
 export function groomPlan() {
   const sheds = crews('shed').map((b) => ({ b, left: (b.cats || 0) * catRange() })), jobs = new Map(), missed = new Map();
-  const runs = openTrails().filter((t) => t.groom).sort((a, b) => (b.passes || 0) / b.length - (a.passes || 0) / a.length);
+  const runs = openTrails().filter((t) => t.groom && t.style !== 'glade' && (t.style !== 'mogul' || tooBig(t))).sort((a, b) => (b.passes || 0) / b.length - (a.passes || 0) / a.length);
   for (const t of runs) {
     const near = sheds.filter((s) => t.line.some((p) => inReach(s.b, p[0], p[1]))).sort((a, b) => b.left - a.left);
     if (!near.length) missed.set(t, 'No snowcat shed reaches it.');
@@ -33,7 +34,7 @@ export function groomPlan() {
 }
 // The share of open runs that were groomed last night.
 export function groomedShare() {
-  const all = openTrails(), sum = (l) => l.reduce((n, t) => n + t.length, 0);
+  const all = openTrails().filter((t) => !t.style), sum = (l) => l.reduce((n, t) => n + t.length, 0);      // glades and moguls aren't meant to be flat
   return all.length ? sum(all.filter((t) => t.smooth)) / sum(all) : 0;
 }
 // Send the cats out: returns the metres groomed.
@@ -50,8 +51,9 @@ export const freshRuns = [];         // finished, and waiting for main to say so
 export function clearDayCats() { dayCats.length = freshRuns.length = 0; }
 export const catFor = (t) => dayCats.find((c) => c.t === t && c.step !== 'back');
 export const catAt = (t) => dayCats.find((c) => c.t === t && c.step === 'work');
-// The width guests can use right now.
-export const room = (t) => t.width * (catAt(t) ? 0.5 : 1);
+// The width guests can use right now, and how much of it is worth having between the trees.
+export const lanes = (t) => t.width * (catAt(t) ? 0.5 : 1);
+export const room = (t) => lanes(t) * (t.style === 'glade' ? 0.6 : 1);
 export const dayPrice = (t) => Math.round((150 + catWork(t)) / 50) * 50;       // about twice the night rate
 const DAY_CAT = 18;                  // metres a second while it works, and more with nobody in the way
 const pace = (t) => DAY_CAT * (t.open ? 1 : 1.6);
@@ -60,6 +62,7 @@ export const dayMinutes = (t) => Math.max(5, Math.round(t.length * 2 / pace(t) /
 // Why a cat can't go out to a run now, or '' if it can.
 export function dayProblem(t) {
   const near = crews('shed').filter((b) => t.line.some((p) => inReach(b, p[0], p[1])));
+  if (t.style === 'glade') return 'A snowcat can’t fit between the trees.';
   if (roped(t)) return `${t.name} is roped off for the event.`;
   if (state.hour > closing() - 1.5) return 'It’s too close to closing. The snowcats go out tonight.';
   if (!near.length) return 'No snowcat shed reaches this run.';
@@ -71,7 +74,7 @@ export function groomNow(t) {
   const why = dayProblem(t);
   if (why) return why;
   const b = crews('shed').find((q) => spare(q) && t.line.some((p) => inReach(q, p[0], p[1]))), last = t.line.length - 1, from = (i) => Math.hypot(t.line[i][0] - b.x, t.line[i][1] - b.z);
-  dayCats.push({ t, b, step: 'out', x: b.x, z: b.z, yaw: 0, up: from(last) < from(0), u: 0, side: 1, wear: t.passes || 0, price: dayPrice(t) });
+  dayCats.push({ t, b, step: 'out', x: b.x, z: b.z, yaw: 0, up: from(last) < from(0), u: 0, side: 1, wear: Math.max(0, (t.passes || 0) - trimmed(t)), price: dayPrice(t) });
   return '';
 }
 export function stepDayCats(dt) {
@@ -91,7 +94,7 @@ export function stepDayCats(dt) {
       if (i < 0) i = last - 1;
       const [ax, az] = t.line[i], [bx, bz] = t.line[i + 1], l = t.step[i + 1] || 1, k = Math.min(1, (far - t.dist[i]) / l), dx = (bx - ax) / l, dz = (bz - az) / l, off = c.side * t.width / 4, down = (c.u < 0.5) !== c.up ? 1 : -1;
       c.x = ax + (bx - ax) * k + dz * off; c.z = az + (bz - az) * k - dx * off; c.yaw = Math.atan2(dx * down, dz * down);
-      if (c.u >= 1 - 1e-9) { t.smooth = true; freshRuns.push(t); c.step = 'back'; }
+      if (c.u >= 1 - 1e-9) { t.smooth = !t.style; freshRuns.push(t); c.step = 'back'; }
     } else if (head(c, b.x, b.z, 26 * dt)) dayCats.splice(dayCats.indexOf(c), 1);
   }
 }

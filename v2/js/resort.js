@@ -5,6 +5,7 @@ import { view, buildRanges, refreshGround, paintSurface, plantForest } from './s
 import { buildingModel } from './buildings.js';
 import { liftModel, lampPosts, floodlights, flameModel, plazaModel, carMesh } from './models.js';
 import { drawParks } from './park.js';
+import { layGlades, ratingOf } from './runs.js';
 import { layPaths, setRacks } from './paths.js';
 import { crowd } from './skiers.js';
 import { newSeason, hosted } from './events.js';
@@ -25,7 +26,7 @@ export function pack() {
   // Part of a day is kept too, so leaving at lunch or at closing loses nothing.
   const day = { hour: state.hour, arrived: state.arrived, nightGuests: state.nightGuests, today: state.today, sold: state.sold, closed: state.night, up: !!state.stageUp, here: crowd.list.length, over: !!state.event?.over, last: state.last && { ...state.last, notes: [] } };
   return { ...bare(state, PLAIN), day, date: state.date.toISOString(), trees: [...state.trees].map((v, i) => (v ? [i, v] : 0)).filter(Boolean),
-    lifts: state.lifts.map((l) => bare(l, ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open', 'wear', 'hold', 'slowed', 'event'])), trails: state.trails.map((t) => bare(t, ['name', 'width', 'groom', 'smooth', 'lit', 'open', 'pts', 'passes', 'feats'])), buildings: state.buildings.map((b) => bare(b, ['type', 'x', 'z', 'rot', 'id', 'nopath', 'cats', 'level', 'style'])), kept: state.kept, gone: state.gone, paths: state.paths.map((p) => ({ line: p.line.map((q) => q.map(Math.round)) })) };
+    lifts: state.lifts.map((l) => bare(l, ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open', 'wear', 'hold', 'slowed', 'event'])), trails: state.trails.map((t) => bare(t, ['name', 'width', 'groom', 'smooth', 'lit', 'open', 'pts', 'passes', 'feats', 'style'])), buildings: state.buildings.map((b) => bare(b, ['type', 'x', 'z', 'rot', 'id', 'nopath', 'cats', 'level', 'style'])), kept: state.kept, gone: state.gone, paths: state.paths.map((p) => ({ line: p.line.map((q) => q.map(Math.round)) })) };
 }
 // Only a resort that is being played has a slot, so the one behind the menu is never written.
 export function save() {
@@ -94,6 +95,7 @@ export function rebuild() {
   view.repaint = () => paintSurface(state.trails, [...(open ? [PLAZA] : []), ...pads, ...homes, ...lots.map((b) => ({ x: b.x, z: b.z, r: 48, square: true, rot: b.rot }))], roads, state.paths);
   view.repaint();
   view.keepClear = underLift;
+  view.glades = layGlades((x, z) => !underLift(x, z));
   plantForest(state.trees);
   showModels();
   view.shadowAge = 99;
@@ -153,7 +155,7 @@ function measureTrail(t) {
   t.dist = t.step.map((s) => (far += s));
   t.drop = t.y[0] - t.y[t.y.length - 1];
   t.steep = steepest(t.line, t.y);
-  t.level = rate(t.steep);
+  t.level = ratingOf(t.steep, t.style);
   t.count = 0;
   t.cells = null;
 }

@@ -73,8 +73,8 @@ function frame() {
     drawTop(); drawBanner(); drawGuide();
     if (ui.finished) { ui.finished = false; toast('That’s the basics. The mountain is yours.'); }
     if (state.night) return;
-    if (Math.floor(state.hour) !== savedHour) { savedHour = Math.floor(state.hour); save(); }
-    if (freshRuns.length) { toast(`${new Intl.ListFormat('en').format(freshRuns.map((t) => t.name))} ${freshRuns.length > 1 ? 'are' : 'is'} smooth again.`); freshRuns.length = 0; view.repaint(); }
+    if (Math.floor(state.hour) !== savedHour) { savedHour = Math.floor(state.hour); save(); if (state.trails.some((t) => t.style === 'mogul')) view.repaint(); }
+    if (freshRuns.length) { toast(`The snowcat is done. ${freshRuns.map((t) => `${t.name} ${t.style ? 'has good bumps' : 'is smooth'} again.`).join(' ')}`); freshRuns.length = 0; view.repaint(); }
     for (const l of state.lifts) if (held(l) !== !!l.told) { l.told = held(l); toast(`${l.name} ${l.told ? 'has stopped. It should run again by ' + (l.hold[1] > 12 ? '1 PM' : 'noon') : 'is running again'}.`); }
     if (!busy()) drawPanel();
     if (ui.pick && ui.tool === 'look' && !$('tray').matches(':active')) drawTray();
@@ -318,7 +318,7 @@ function openPark(t) {
   flyTo(p[0], p[1], innerWidth < 700 ? 520 : 400, 0.62, 0.25);
 }
 /** @private The run already used as a park, or the one that would take a jump best. */
-const bestRun = () => openTrails().find((t) => t.feats.length) || openTrails().filter((t) => t.level < 2).sort((a, b) => b.width - a.width)[0] || state.trails[0];
+const bestRun = () => openTrails().find((t) => t.feats.length) || openTrails().filter((t) => t.level < 2 && !t.style).sort((a, b) => b.width - a.width)[0] || state.trails[0];
 /** @private Look at the selected feature from below and to the side, where its shape shows. It sits above the tray, not behind it. */
 function lookFeat() {
   const f = ui.park.feats[ui.feat], p = featSpot(ui.park, f), size = Math.max(70, span(ui.park, f) * 1.1) * (innerWidth < 700 ? 1.5 : 1), y = heightAt(p.x, p.z);
@@ -364,7 +364,7 @@ function plan() {
   }
   if (!all.length) return { text: 'Start at the top of a lift, then tap your way down.' };
   if (all.length < 2) return { text: 'Keep tapping downhill. Finish near a lift or another trail.' };
-  const f = sketch.facts = trailFacts(all.map((p) => [p.x, p.z]), ui.kind);
+  const f = sketch.facts = trailFacts(all.map((p) => [p.x, p.z]), ui.kind, null, ui.run);
   return { cost: f.price, bad: !!f.bad || f.price > state.cash, ok: pts.length > 1 ? `Cut it for ${money(f.price)}` : '', text: f.bad || `${f.text} ${money(f.price)}.${poor(f.price)}` };
 }
 
@@ -412,7 +412,7 @@ function confirmBuild() {
   else if (ui.tool === 'lift') {
     const [a, b] = p, up = heightAt(a.x, a.z) < heightAt(b.x, b.z), lo = up ? a : b, hi = up ? b : a;
     made = { name: what, type: ui.kind, x0: lo.x, z0: lo.z, x1: hi.x, z1: hi.z, open: true };
-  } else made = { name: what, width: ui.kind, groom: true, smooth: true, open: true, pts: p.map((q) => [q.x, q.z]) };
+  } else made = { name: what, width: ui.kind, style: ui.run, groom: true, smooth: !ui.run, open: true, pts: p.map((q) => [q.x, q.z]) };
   change(`build ${what}`, () => state[kind].push(made)); thump();
   setTool('look'); pick(kind, made);
   toast(made.type === 'shed' ? 'The shed is ready. Now buy it a snowcat.' : `${what} is open.`);
@@ -647,7 +647,7 @@ const act = {
   nextStyle() { const all = Object.keys(STYLES); state.style = all[(all.indexOf(state.style) + 1) % all.length]; drawSketch(); },
   // Change a lift's type or a trail's width. You pay, or get back, only the difference.
   upgrade(v) {
-    const { kind, item } = ui.pick, lift = kind === 'lifts', price = lift ? liftPrice(v, item.x0, item.z0, item.x1, item.z1) - liftPrice(item.type, item.x0, item.z0, item.x1, item.z1) : trailPrice(item.line, +v) - trailPrice(item.line, item.width);
+    const { kind, item } = ui.pick, lift = kind === 'lifts', price = lift ? liftPrice(v, item.x0, item.z0, item.x1, item.z1) - liftPrice(item.type, item.x0, item.z0, item.x1, item.z1) : trailPrice(item.line, +v, item.style) - trailPrice(item.line, item.width, item.style);
     const why = lift && liftProblem({ x: item.x0, z: item.z0 }, { x: item.x1, z: item.z1 }, v);
     if (why) return toast(why);
     if (price > Math.max(0, state.cash)) return toast(`That costs ${money(price)}, more than you have.`);
@@ -672,6 +672,15 @@ const act = {
     toast(t.lit ? `${t.name} stays open until 9 PM.` : `${t.name} closes at dusk again. You got ${money(price)} back.`);
   },
   pickGroom() { ui.pick.item.groom = !ui.pick.item.groom; drawTray(); drawPanel(); },
+  // The kind of run: for the one being drawn, or the selected one.
+  run(v) {
+    const style = v === 'open' ? undefined : v, t = ui.pick?.item;
+    if (ui.tool === 'trail') { ui.run = style; return drawSketch(); }
+    const price = trailPrice(t.line, t.width, style) - trailPrice(t.line, t.width, t.style);
+    if (price > Math.max(0, state.cash)) return toast(`That costs ${money(price)}, more than you have.`);
+    change(`change ${t.name} to ${{ open: 'an open run', mogul: 'moguls', glade: 'a glade' }[v]}`, () => { t.style = style; t.smooth = false; t.passes = 0; });
+    toast({ open: `${t.name} is an open run again. The snowcats will smooth it tonight.`, mogul: `The snowcats will stay off ${t.name}. Bumps grow as people ski it.`, glade: `Trees stand in ${t.name} now. Snowcats can’t go in.` }[v]);
+  },
   // Send a snowcat out now: to the selected run, or one from the list by number.
   groomNow(v) {
     const t = v === undefined ? ui.pick.item : state.trails[v], why = groomNow(t);
@@ -683,7 +692,7 @@ const act = {
   camera(v) { const s = land.summit; ({ front: () => flyTo(20, 120, 1500, 0.34, 0), above: () => flyTo(20, 60, 60, 26, 0), village: () => flyTo(PLAZA.x, PLAZA.z, 250, 0.45, -0.4, PLAZA.rot), summit: () => flyTo(s[0], s[1] + 60, 380, 0.4, 0.5) })[v](); },
   look(v, k) { const q = state[k][v]; if (ui.tool !== 'look') setTool('look'); pick(k, q); if (k === 'buildings') lookAt(q.x, q.z, 210); else if (k === 'lifts') lookAt((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2, Math.max(180, q.len * 1.15)); else { const p = q.line[(q.line.length / 2) | 0]; lookAt(p[0], p[1], Math.max(380, q.length * 0.8)); } },
   toggle(v, k) { state[k][v].open = !state[k][v].open; drawRibbons(); drawPanel(); },
-  groom(v) { state.trails[v].groom = !state.trails[v].groom; drawPanel(); const why = groomPlan().missed.get(state.trails[v]); toast(why || (state.trails[v].groom ? 'The snowcats will groom it tonight.' : 'Left natural from tonight.')); },
+  groom(v) { state.trails[v].groom = !state.trails[v].groom; drawPanel(); const why = groomPlan().missed.get(state.trails[v]); toast(why || (state.trails[v].style ? (state.trails[v].groom ? 'The snowcats will trim it when the bumps get too big.' : 'The bumps will keep growing.') : state.trails[v].groom ? 'The snowcats will groom it tonight.' : 'Left natural from tonight.')); },
   snow() { state.snowmaking = !state.snowmaking; drawPanel(); },
   loan(v) { v = +v < 0 ? -Math.min(-v, state.debt) : +v; state.debt += v; state.cash += v; drawPanel(); drawTop(); },
   // Turn the view back to face the mountain, or step in and out.

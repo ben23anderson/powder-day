@@ -43,7 +43,7 @@ export function stars() { const p = starParts().map((q) => q.score), avg = p.red
 /** @private Requirements read as { name, have, need, unit, done }. */
 const need = (name, have, want, unit = '') => ({ name, have, need: want, unit, done: have >= want });
 /** @private The open run closest to what a race asks for, and the biggest of those that qualify. */
-const raceRun = (long, tall) => { const fit = (t) => Math.min(1, t.length / long) + Math.min(1, drop(t) / tall) + (t.smooth ? 0.5 : 0); return openTrails().filter((t) => !t.feats.length).sort((a, b) => fit(b) - fit(a) || drop(b) * b.length - drop(a) * a.length)[0]; };
+const raceRun = (long, tall) => { const fit = (t) => Math.min(1, t.length / long) + Math.min(1, drop(t) / tall) + (t.smooth ? 0.5 : 0); return openTrails().filter((t) => !t.feats.length && !t.style).sort((a, b) => fit(b) - fit(a) || drop(b) * b.length - drop(a) * a.length)[0]; };
 /** @private */
 const parkRun = () => openTrails().filter((t) => t.park).sort((a, b) => b.park.score - a.park.score)[0];
 /** @private */

@@ -1,5 +1,6 @@
 // The picture: renderer, sky, sun, the snow surface, the forest and falling snow.
 import * as T from '../vendor/three.js';
+import { bumpSize } from './runs.js';
 import { cameraControls } from './camera.js';
 import { terrain, land, SIZE, N, CELL, HALF, FAR_CELL, heightAt, gradeAt, shape, noise, rng, clamp, lerp, smooth } from './terrain.js';
 
@@ -180,11 +181,12 @@ function snowMaterial(surface) {
           float tr=vAux.y*smoothstep(.35,.6,fbm(vW.xz*.03))*(1.-gRock);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.075,.13,.13)*(.8+n2*.5),tr*.92);
         #endif
-        float cat=step(.95,gRun);
+        float cat=step(.95,gRun)*step(gRun,1.1),bump=clamp(gRun-1.2,0.,1.3);
         float pass_=sin(gSide*1.047)*.5+.5;
         vec3 piste=vec3(.97,.98,.99)*(.93+.07*smoothstep(.35,.65,pass_));
         piste*=1.-cat*.10*smoothstep(260.,40.,far)*(sin(gSide*7.)*.5+.5);
         piste*=1.-(1.-cat)*.13*smoothstep(.45,.75,fbm(vW.xz*.16));
+        piste*=1.-bump*.24*smoothstep(700.,200.,far)*(.5-.5*sin(vW.x*.9)*sin(vW.z*.9));
         diffuseColor.rgb=mix(diffuseColor.rgb,piste,run);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.61,.62)*(.8+.4*n2),smoothstep(.15,.6,gPlaza+(n2-.5)*.3)*.8);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.47,.40,.35)*(.85+.3*n2),smoothstep(1.05,1.45,gPlaza)*.9);
@@ -198,9 +200,11 @@ function snowMaterial(surface) {
         { float amp=(1.-run)*(.55+gRock*2.6)*smoothstep(1500.,120.,length(vViewPosition));vec2 e=vec2(1.3,0.);
           float a=fbm(vW.xz*.13),dx=fbm((vW.xz+e.xy)*.13)-a,dz=fbm((vW.xz+e.yx)*.13)-a;
           normal=normalize(normal-(viewMatrix*vec4(dx,0.,dz,0.)).xyz*amp*3.);
+          float hump=clamp(gRun-1.2,0.,1.3)*smoothstep(900.,200.,length(vViewPosition));
+          normal=normalize(normal-(viewMatrix*vec4(cos(vW.x*.9)*sin(vW.z*.9),0.,sin(vW.x*.9)*cos(vW.z*.9),0.)).xyz*hump*.6);
           float fine=smoothstep(260.,20.,length(vViewPosition));float q=vn(vW.xz*1.7);
           normal=normalize(normal-(viewMatrix*vec4(vn((vW.xz+vec2(.3,0.))*1.7)-q,0.,vn((vW.xz+vec2(0.,.3))*1.7)-q,0.)).xyz*fine*.55*(1.-gTar)); }`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(mix(.86,.66,run*step(.95,gRun)),.97,gRock);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(mix(.86,.66,run*step(.95,gRun)*step(gRun,1.1)),.97,gRock);')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=vec3(1.,.62,.28)*uNight*min(gPlaza*gPlaza,1.4)*(.05+.07*n2);');
   };
   m.customProgramCacheKey = () => (surface ? 'near' : 'far');
@@ -271,7 +275,7 @@ export function refreshGround() {
   g.computeBoundingSphere();
 }
 
-// Paint what lies on the ground. Channels: run (1 groomed, 0.8 not), metres across the run, village paving, asphalt.
+// Paint what lies on the ground. Channels: run (1 groomed, 0.8 not, 1.2 to 2.5 for moguls by size), metres across the run, village paving, asphalt.
 export function paintSurface(trails, plazas, roads, paths) {
   const { data, tex } = view.surface, px = SIZE / MAP, half = T.DataUtils.toHalfFloat;
   data.fill(0);
@@ -294,10 +298,10 @@ export function paintSurface(trails, plazas, roads, paths) {
       }
     }
   };
-  for (const t of trails) strip(t.line, t.width / 2 + 3, (k, d, side) => {
-    data[k] = half((t.smooth ? 1 : 0.8) * (1 - smooth(t.width / 2 - 1, t.width / 2 + 3, d)) + (d < t.width / 2 - 2 ? 0.001 : 0));
+  for (const t of trails) { const top = t.style === 'mogul' ? 1.2 + bumpSize(t) : t.smooth ? 1 : 0.8; strip(t.line, t.width / 2 + 3, (k, d, side) => {
+    data[k] = half(top * (1 - smooth(t.width / 2 - 1, t.width / 2 + 3, d)) + (d < t.width / 2 - 2 ? 0.001 : 0));
     data[k + 1] = half(side);
-  });
+  }); }
   for (const r of roads) strip(r.line, r.width / 2 + 2, (k, d) => { data[k + 3] = Math.max(data[k + 3], half(1 - smooth(r.width / 2 - 1, r.width / 2 + 2, d))); });
   // Paths share the paving channel, at up to 2, so they still show where they cross the plaza.
   const lane = (p) => strip(p.line, p.width / 2 + 2, (k, d) => { data[k + 2] = Math.max(data[k + 2], half(2 * (1 - smooth(p.width / 2 - 1, p.width / 2 + 2, d)))); });
@@ -360,6 +364,8 @@ export function plantForest(trees, box) {
       if (own === 1 || roll > (own === 2 ? 0.75 : wooded)) continue;
       if (!cleared(px, pz) && !view.keepClear(px, pz)) spots.push([px, pz, size, roll]);
     }
+    // Glades keep their own trees, unless the player's brush cleared them.
+    for (const q of view.glades || []) if (q[0] >= x0 && q[0] < x0 + PATCH && q[1] >= z0 && q[1] < z0 + PATCH && trees[((q[1] + HALF) / 12 | 0) * 200 + ((q[0] + HALF) / 12 | 0)] !== 1) spots.push(q);
     if (!spots.length) continue;
     const mesh = view.patches[n] = new T.InstancedMesh(view.treeFar, view.treeMat, spots.length);
     spots.forEach(([x, z, s, roll], i) => {

@@ -6,6 +6,7 @@ import { state, rate } from './resort.js';
 import { specOf } from './data.js';
 import { groomPlan, patrolled } from './ops.js';
 import { planMeals, SKI_TO_EAT } from './meals.js';
+import { wearOf, tooBig, bumpWord } from './runs.js';
 
 const V = N + 1;
 
@@ -42,11 +43,12 @@ export function sampleCrowd(list) {
 
 // How a run is skiing: 0 powder, 1 groomed, 2 packed, 3 skied off.
 export function condition(t) {
-  const wear = (t.passes || 0) * 36 / (t.length * t.width);
+  const wear = wearOf(t);
+  if (t.style === 'mogul') return tooBig(t) ? 3 : state.fresh > 4 ? 0 : wear > 0.2 ? 1 : 2;
   return wear > 0.55 ? 3 : wear > 0.25 ? 2 : state.fresh > 4 && !t.smooth ? 0 : t.smooth ? 1 : 2;
 }
 export const patrolledText = (t) => `${Math.round(patrolled(t) * 100)}% patrolled`;
-export const conditionName = (t) => LENSES.snow.legend[condition(t)][1];
+export const conditionName = (t) => (t.style === 'mogul' ? bumpWord(t) : t.style === 'glade' && condition(t) === 2 ? (wearOf(t) > 0.25 ? 'Tracked out' : 'Soft snow') : LENSES.snow.legend[condition(t)][1]);
 
 /** @private A colour part-way along a lens's scale, v from 0 to 1. */
 function blend(ramp, v) {

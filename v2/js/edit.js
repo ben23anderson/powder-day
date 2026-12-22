@@ -4,27 +4,28 @@
 import * as T from '../vendor/three.js';
 import { heightAt, curve, trailProfile, lerp } from './terrain.js';
 import { view, pickGround, plantForest } from './scene.js';
-import { state, save, steepest, rate, liftTopNear, liftsNear, onTrail } from './resort.js';
+import { state, save, steepest, liftTopNear, liftsNear, onTrail } from './resort.js';
 import { sendAway } from './skiers.js';
 import { CAT, LIGHTS } from './ops.js';
 import { LIFTS, BUILDINGS, LEVELS, specOf } from './data.js';
+import { RUNS, ratingOf } from './runs.js';
 import { ribbon, ring, wipe } from './draw.js';
 import { drawPark, featPrice, featSpot, settleFeat, span } from './park.js';
 import { $, ui, money, toast, drawTray } from './ui.js';
 
 // ------------------------------------------------------------ what things are worth
 export const liftPrice = (type, x0, z0, x1, z1) => LIFTS[type].cost + LIFTS[type].perM * Math.hypot(x1 - x0, z1 - z0);
-export const trailPrice = (line, width) => line.length * 6 * width;
+export const trailPrice = (line, width, style = 'open') => line.length * 6 * width * RUNS[style].cost;
 export const lightPrice = (line) => line.length * 6 * LIGHTS.perM;
 /** @private */
 function worth() {
   return state.lifts.reduce((n, l) => n + liftPrice(l.type, l.x0, l.z0, l.x1, l.z1), 0)
-    + state.trails.reduce((n, t) => n + trailPrice(curve(t.pts), t.width) + (t.lit ? lightPrice(curve(t.pts)) : 0) + (t.feats || []).reduce((c, f) => c + featPrice(f), 0), 0)
+    + state.trails.reduce((n, t) => n + trailPrice(curve(t.pts), t.width, t.style) + (t.lit ? lightPrice(curve(t.pts)) : 0) + (t.feats || []).reduce((c, f) => c + featPrice(f), 0), 0)
     + state.buildings.reduce((n, b) => n + specOf(b).cost + (b.cats || 0) * CAT.cost, 0);
 }
 
 // ------------------------------------------------------------ undo
-const KEEP = { lifts: ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open', 'event'], trails: ['name', 'width', 'groom', 'lit', 'open', 'pts', 'feats'], buildings: ['type', 'x', 'z', 'rot', 'id', 'nopath', 'cats', 'level', 'style'], kept: ['pts', 'width', 'ends'], gone: ['line'] };
+const KEEP = { lifts: ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open', 'event'], trails: ['name', 'width', 'groom', 'lit', 'open', 'pts', 'feats', 'style'], buildings: ['type', 'x', 'z', 'rot', 'id', 'nopath', 'cats', 'level', 'style'], kept: ['pts', 'width', 'ends'], gone: ['line'] };
 export const past = { undo: [], redo: [] };
 /** @private */
 const copy = (o, fields) => structuredClone(Object.fromEntries(fields.map((f) => [f, o[f]])));
@@ -107,15 +108,15 @@ export function liftProblem(a, b, type) {
   return long < 150 ? 'Too short to be worth a lift.' : rise < 25 ? 'That’s almost flat. Reach higher.' : '';
 }
 // How a line of points would ski: its rating, price, and whether people can get down it.
-export function trailFacts(pts, width, self) {
-  const line = curve(pts), y = trailProfile(line), steep = steepest(line, y), a = pts[0], b = pts[pts.length - 1], level = rate(steep);
+export function trailFacts(pts, width, self, style = self?.style) {
+  const line = curve(pts), y = trailProfile(line), steep = steepest(line, y), a = pts[0], b = pts[pts.length - 1], level = ratingOf(steep, style);
   const joined = liftsNear(...b).length || onTrail(...b, self) || liftTopNear(...b), fed = liftTopNear(...a) || onTrail(...a, self);
-  return { line, y, level, price: trailPrice(line, width), bad: heightAt(...a) < heightAt(...b) + 8 ? 'Trails have to run downhill.' : '',
+  return { line, y, level, style, price: trailPrice(line, width, style), bad: heightAt(...a) < heightAt(...b) + 8 ? 'Trails have to run downhill.' : '',
     text: `${LEVELS[level].sign} ${LEVELS[level].name}, ${Math.round(steep * 100)}% at its steepest.${!fed ? ' It doesn’t start at a lift yet.' : !joined ? ' It doesn’t reach a lift yet.' : ''}` };
 }
 export function trailRibbon(f, width) {
   const grade = (i) => { const a = Math.max(0, i - 4), b = Math.min(f.line.length - 1, i + 4); return (f.y[a] - f.y[b]) / Math.max(1, Math.hypot(f.line[a][0] - f.line[b][0], f.line[a][1] - f.line[b][1])); };
-  return ribbon(f.line, width, (i) => LEVELS[rate(grade(i))].color);
+  return ribbon(f.line, width, (i) => LEVELS[ratingOf(grade(i), f.style)].color);
 }
 // Trails start just off a lift's unloading ramp.
 export function snapTop(p) { const l = liftTopNear(p.x, p.z, 55); return l ? { x: l.x1 + l.dx * 4 + l.nx * 14, z: l.z1 + l.dz * 4 + l.nz * 14 } : p; }
@@ -221,7 +222,7 @@ function drag(p) {
     if (g.kind === 'plus') pts.splice(g.i, 0, [p.x, p.z]); else pts[g.i] = [p.x, p.z];
     const f = trailFacts(pts, item.width, item);
     out.add(trailRibbon(f, item.width));
-    draft.pts = pts; draft.bad = f.bad; note = f.text; price = f.price - trailPrice(curve(item.pts), item.width);
+    draft.pts = pts; draft.bad = f.bad; note = f.text; price = f.price - trailPrice(curve(item.pts), item.width, item.style);
   } else if (kind === 'paths') {
     const pts = (item.kept ? item.pts : [item.line[0], item.line[item.line.length - 1]]).map((q) => q.slice());
     if (g.kind === 'plus') pts.splice(g.i, 0, [p.x, p.z]); else pts[g.i] = [p.x, p.z];
@@ -241,7 +242,7 @@ function drag(p) {
     draft.bad = liftProblem({ x: l.x0, z: l.z0 }, { x: l.x1, z: l.z1 }, item.type) || (heightAt(l.x0, l.z0) > heightAt(l.x1, l.z1) ? 'The top station has to be higher.' : '');
     out.add(ribbon(curve([[l.x0, l.z0], [l.x1, l.z1]]), 6, () => (draft.bad ? '#d93f12' : '#123f36')));
     price = liftPrice(item.type, l.x0, l.z0, l.x1, l.z1) - liftPrice(item.type, item.x0, item.z0, item.x1, item.z1);
-    for (const c of draft.carry) { const f = trailFacts(c.pts, c.t.width, c.t); out.add(trailRibbon(f, c.t.width * 0.6)); price += f.price - trailPrice(curve(c.t.pts), c.t.width); if (f.bad) draft.bad ||= `${c.t.name} would have to run uphill.`; }
+    for (const c of draft.carry) { const f = trailFacts(c.pts, c.t.width, c.t); out.add(trailRibbon(f, c.t.width * 0.6)); price += f.price - trailPrice(curve(c.t.pts), c.t.width, c.t.style); if (f.bad) draft.bad ||= `${c.t.name} would have to run uphill.`; }
     draft.ends = l;
     note = `${Math.round(Math.hypot(l.x1 - l.x0, l.z1 - l.z0) * 3.281).toLocaleString('en-US')} ft long, ${Math.round((heightAt(l.x1, l.z1) - heightAt(l.x0, l.z0)) * 3.281).toLocaleString('en-US')} ft of vertical.${draft.carry.length ? ` ${new Intl.ListFormat('en').format(draft.carry.map((c) => c.t.name))} will follow.` : ''}`;
   } else if (g.kind === 'turn') {

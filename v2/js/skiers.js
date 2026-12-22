@@ -6,11 +6,12 @@ import { state, ropeAt, liftsNear } from './resort.js';
 import { ridePark } from './park.js';
 import { wayTo, doorOf, lineEnd, findRack, racks } from './paths.js';
 import { ridePrice, tramPrice, tramPull } from './economy.js';
-import { skiable, loading, nightOn, closing, DUSK, patrol, clearPatrol, callPatrol, stepPatrol, parkCover, room, catAt, stepDayCats, clearDayCats } from './ops.js';
+import { skiable, loading, nightOn, closing, DUSK, patrol, clearPatrol, callPatrol, stepPatrol, parkCover, room, lanes, catAt, stepDayCats, clearDayCats } from './ops.js';
 import { stepEvent, finished, perk, held, reserved, athletes, standsFor, live } from './events.js';
 import { NAMES_OF_RIDERS, LIFTS, specOf, PLAZA } from './data.js';
 import { FLEET, SKIS, JACKET_COLORS } from './models.js';
 import { sampleCrowd, clearHeat, condition } from './lenses.js';
+import { runOf, tooBig, bumpSize, bumpAt, dodge } from './runs.js';
 import { planMeals, foodNear, lure, SKI_TO_EAT } from './meals.js';
 
 export const FIG = 4;
@@ -55,7 +56,7 @@ function moveTo(s, x, z, speed, then, goal) { s.mode = 'move'; s.goal = goal; s.
 function walkTo(s, p, then, goal, speed = 9) { moveTo(s, p.x, p.z, speed, then, goal); s.path = true; }
 
 /** @private How well a run suits this skier. */
-function fit(s, t) { const d = Math.min(t.level, 2) - s.skill, f = d === 0 ? 1 : d < 0 ? 0.45 : d === 1 ? 0.14 : 0.01; return t.park && s.free ? Math.max(f, 0.3) * (1 + t.park.score / 14) : f; }
+function fit(s, t) { const d = Math.min(t.level, 2) - s.skill, f = (d === 0 ? 1 : d < 0 ? 0.45 : d === 1 ? 0.14 : 0.01) * (tooBig(t) ? 0.5 : t.style && s.skill && d <= 0 ? 1.4 : 1); return t.park && s.free ? Math.max(f, 0.3) * (1 + t.park.score / 14) : f; }
 /** @private The best park on the hill, which is what freestyle riders travel for. */
 const bestPark = () => Math.max(0, ...state.trails.filter((t) => t.open && !t.dead && t.park).map((t) => t.park.score));
 /** @private */
@@ -193,7 +194,7 @@ function startRun(s, t, at = 0, fresh = !at) {
   s.mode = 'ski'; s.trail = t; s.at = at; s.part = 0; t.count++; t.passes = (t.passes || 0) + clamp(36 / state.base, 0.5, 1.6);   // thin cover wears out sooner
   s.off = 0;
   // Now and then someone gets hurt, more often when a run is too hard for them or skied off.
-  const over = Math.min(t.level, 2) - s.skill, risk = 0.0015 + (over > 1 ? 0.05 : over === 1 ? 0.01 : 0) + (condition(t) === 3 ? 0.003 : 0);
+  const over = Math.min(t.level, 2) - s.skill, risk = 0.0015 + (over > 1 ? 0.05 : over === 1 ? 0.01 : 0) + (condition(t) === 3 ? 0.003 : 0) + (t.style ? 0.001 : 0);
   s.fall = !s.test && rnd() < risk ? at + 4 + (rnd() * Math.max(1, t.line.length - at - 10) | 0) : -1;
   if (!fresh) return;
   const d = Math.min(t.level, 2) - s.skill;
@@ -201,8 +202,10 @@ function startRun(s, t, at = 0, fresh = !at) {
   else if (d === 1) mood(s, -2, `${t.name} is a step up for me. Slow and steady.`);
   else if (d === 0) mood(s, 2.7, `${t.name} is exactly my kind of run.`, 'fit', t);
   else mood(s, 0.8, `Easy laps on ${t.name}.`);
-  if (condition(t) === 3) mood(s, -3, `${t.name} is skied off.`, 'worn', t);
-  if (!t.smooth && s.skill < 2 && condition(t) === 2) mood(s, -1.8, `${t.name} wasn’t groomed last night.`, 'rough', t);
+  if (tooBig(t)) mood(s, -3, `The bumps on ${t.name} are as big as cars.`, 'bumps', t);
+  else if (condition(t) === 3) mood(s, -3, `${t.name} is skied off.`, 'worn', t);
+  else if (t.style && d <= 0) mood(s, 1.8, t.style === 'glade' ? `Just me and the trees on ${t.name}.` : `Perfect bumps on ${t.name}.`, t.style, t);
+  if (!t.style && !t.smooth && s.skill < 2 && condition(t) === 2) mood(s, -1.8, `${t.name} wasn’t groomed last night.`, 'rough', t);
   if (condition(t) === 0) mood(s, 2, `Powder on ${t.name}!`, 'powder', t);
 }
 
@@ -249,7 +252,7 @@ function finishRun(s) {
 function ski(s, dt) {
   const t = s.trail, last = t.line.length - 1, i = Math.min(s.at, last - 1);
   const grade = clamp((t.y[i] - t.y[i + 1]) / (t.step[i + 1] || 6), 0, 1);
-  const v = (10 + grade * 30 + s.skill * 3) * s.pace * (s.racer && !s.racer.torch && !t.feats.length ? s.racer.fast : 1) / (1 + Math.min(0.7, t.count * 260 / (t.length * room(t))));
+  const v = (10 + grade * 30 + s.skill * 3) * s.pace * runOf(t).pace * (s.racer && !s.racer.torch && !t.feats.length ? s.racer.fast : 1) / (1 + Math.min(0.7, t.count * 260 / (t.length * room(t))));
   s.phase += dt * v / (s.skill === 0 ? 15 : s.skill === 1 ? 12 : 8.5);
   s.part += v * dt;
   while (s.at < last && s.part >= t.step[s.at + 1]) {
@@ -263,12 +266,12 @@ function ski(s, dt) {
   }
   if (s.at >= last) return finishRun(s);
   const [ax, az] = t.line[s.at], [bx, bz] = t.line[s.at + 1], len = t.step[s.at + 1] || 1, k = s.part / len, dx = (bx - ax) / len, dz = (bz - az) / len;
-  const cat = catAt(t), half = room(t) / 2, swing = (half - 5) * (s.skill === 2 ? 0.5 : 0.85), lane = Math.sin(s.id * 2.4) * (half - 4 - swing * 0.6) - (cat ? cat.side * half : 0) * 2;       // around the snowcat
+  const cat = catAt(t), half = lanes(t) / 2, swing = (half - 5) * (t.style === 'mogul' ? 0.3 : s.skill === 2 ? 0.5 : 0.85), lane = Math.sin(s.id * 2.4) * (half - 4 - swing * 0.6) - (cat ? cat.side * half : 0) * 2;       // around the snowcat
   const park = t.feats.length ? ridePark(s, t, t.dist[s.at] + s.part, rnd, (h) => landed(s, t, h)) : null;
   if (park) s.off = lerp(s.off, park.off, Math.min(1, dt * (park.quick ? 12 : 3.5)));
-  else s.off = lerp(s.off, Math.sin(s.phase) * swing * 0.7 + lane * 0.5, Math.min(1, dt * 2.2));
+  else { const aim = Math.sin(s.phase) * swing * 0.7 + lane * 0.5; s.off = lerp(s.off, t.rows ? dodge(t, t.dist[s.at] + s.part, aim) : aim, Math.min(1, dt * (t.rows ? 5 : 2.2))); }
   s.x = lerp(ax, bx, k) + dz * s.off; s.z = lerp(az, bz, k) - dx * s.off;
-  s.y = heightAt(s.x, s.z) + (park?.up || 0);
+  s.y = heightAt(s.x, s.z) + (park?.up || 0) + (t.style === 'mogul' ? (1 + bumpAt(s.x, s.z)) * bumpSize(t) * 0.6 : 0);
   s.yaw = Math.atan2(dx, dz) + (park ? park.spin : Math.cos(s.phase) * 0.75);
   s.roll = park ? 0 : -Math.sin(s.phase) * 0.35;
 }

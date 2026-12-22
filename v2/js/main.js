@@ -4,7 +4,7 @@ import { terrain, generate, heightAt, curve, clamp, lerp } from './terrain.js';
 import { view, setupScene, buildGround, updateSky, pickGround } from './scene.js';
 import { skierMesh, skiMesh, catModel, eventModel, windows, glow } from './models.js';
 import { buildingModel, STYLES } from './buildings.js';
-import { state, loadResort, loadSaved, saved, save, rebuild, openTrails } from './resort.js';
+import { state, loadResort, loadSaved, saved, save, rebuild, openTrails, onTrail } from './resort.js';
 import { ribbon, ring, wipe } from './draw.js';
 import { past, setupEdit, forget, change, undo, redo, liftPrice, trailPrice, lightPrice, siteProblem, liftProblem, trailFacts, trailRibbon, snapTop, makeGrips, placeGrips, sketchGrip, cancelDrag, dragging, removeBend, keepPath, begin, commit, strokeStart, strokeAt, strokeEnd } from './edit.js';
 import { FEATS, newFeat, drawPark, featSpot, span, studyPark } from './park.js';
@@ -332,8 +332,9 @@ function plan() {
   if (ui.tool === 'lift') {
     if (!all.length) return { text: 'Tap where the lift loads, then where it unloads.' };
     if (all.length < 2) return { text: 'Now tap the top station.' };
-    const [a, b] = all, cost = liftPrice(ui.kind, a.x, a.z, b.x, b.z), bad = liftProblem(a, b, ui.kind);
-    return { cost, bad: !!bad || cost > state.cash, ok: pts.length === 2 ? `Build for ${money(cost)}` : '', text: bad || `${Math.round(Math.hypot(a.x - b.x, a.z - b.z) * 3.281).toLocaleString('en-US')} ft long, ${Math.round(Math.abs(heightAt(a.x, a.z) - heightAt(b.x, b.z)) * 3.281)} ft of vertical. ${money(cost)}.${poor(cost)}` };
+    const [a, b] = all, cost = liftPrice(ui.kind, a.x, a.z, b.x, b.z), bad = liftProblem(a, b, ui.kind), top = heightAt(a.x, a.z) > heightAt(b.x, b.z) ? a : b;
+    const lost = onTrail(top.x, top.z) ? '' : ' No run passes the top yet, so cut one from there.';
+    return { cost, bad: !!bad || cost > state.cash, ok: pts.length === 2 ? `Build for ${money(cost)}` : '', text: bad || `${Math.round(Math.hypot(a.x - b.x, a.z - b.z) * 3.281).toLocaleString('en-US')} ft long, ${Math.round(Math.abs(heightAt(a.x, a.z) - heightAt(b.x, b.z)) * 3.281)} ft of vertical. ${money(cost)}.${poor(cost)}${lost}` };
   }
   if (!all.length) return { text: 'Start at the top of a lift, then tap your way down.' };
   if (all.length < 2) return { text: 'Keep tapping downhill. Finish near a lift or another trail.' };

@@ -132,13 +132,13 @@ function maybeEat(s) {
 }
 
 /** @private */
-function startRun(s, t, at = 0) {
+function startRun(s, t, at = 0, fresh = !at) {
   s.mode = 'ski'; s.trail = t; s.at = at; s.part = 0; t.count++; t.passes = (t.passes || 0) + clamp(36 / state.base, 0.5, 1.6);   // thin cover wears out sooner
   s.off = 0;
   // Now and then someone gets hurt, more often when a run is too hard for them or skied off.
   const over = Math.min(t.level, 2) - s.skill, risk = 0.0015 + (over > 1 ? 0.05 : over === 1 ? 0.01 : 0) + (condition(t) === 3 ? 0.003 : 0);
   s.fall = !s.test && rnd() < risk ? at + 4 + (rnd() * Math.max(1, t.line.length - at - 10) | 0) : -1;
-  if (at) return;
+  if (!fresh) return;
   const d = Math.min(t.level, 2) - s.skill;
   if (d > 1) mood(s, -7, `${t.name} is way over my head.`, 'hard', t);
   else if (d === 1) mood(s, -2, `${t.name} is a step up for me. Slow and steady.`);
@@ -161,7 +161,8 @@ function unload(s, l) {
   }
   if (maybeEat(s)) { s.after = l; return; }
   const t = pickBy(runs, (r) => fit(s, r) / (1 + r.count * 260 / (r.length * r.width)));
-  moveTo(s, ...t.line[0], 11, () => startRun(s, t), t);
+  const at = l.entry.get(t) || 0;
+  moveTo(s, ...t.line[at], 11, () => startRun(s, t, at, true), t);
 }
 
 /** @private Bottom of a run: join the next one, carry on from a summit, or head for a lift. */
@@ -171,7 +172,8 @@ function finishRun(s) {
   t.count--; crowd.skied++;
   if (t.count * 300 > t.length * t.width) mood(s, -2, `${t.name} is packed.`, 'packed', t);
   if (t.into && t.into.trail.open) return startRun(s, t.into.trail, Math.max(1, t.into.at));
-  if (t.crest && usable(t.crest).length) return startRun(s, pickBy(usable(t.crest), (r) => fit(s, r)));
+  const on = t.crest ? usable(t.crest).filter((q) => q !== t) : [];
+  if (on.length) { const r = pickBy(on, (q) => fit(s, q)); return startRun(s, r, t.crest.entry.get(r) || 0, true); }
   s.runs++;
   if (maybeEat(s)) return;
   toLift(s, 420, true);

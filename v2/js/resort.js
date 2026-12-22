@@ -208,19 +208,32 @@ export function onTrail(x, z, not) {
   for (const t of state.trails) if (t !== not) t.line.forEach((p, i) => { const d = near(x, z, p[0], p[1]); if (d < bd) { bd = d; best = { trail: t, at: i }; } });
   return best;
 }
+/** @private The closest step of one run to a point, or -1 if it's out of reach. */
+function nearestOn(t, x, z) {
+  let at = -1, bd = JOIN;
+  t.line.forEach((p, i) => { const d = near(x, z, p[0], p[1]); if (d < bd) { bd = d; at = i; } });
+  return at;
+}
+// Whether riders have anywhere to ski from the top of a lift.
+export const leadsOn = (l) => l.starts.some((t) => t.open && !t.dead);
 export const liftTopNear = (x, z, reach = JOIN) => state.lifts.find((l) => near(x, z, l.x1, l.z1) < reach);
 export const liftsNear = (x, z, reach = REACH) => state.lifts.filter((l) => near(x, z, l.x0, l.z0) < reach);
 
 /** @private Link lifts to runs, runs to runs, and flag any run that strands its skiers. */
 function connect() {
-  for (const l of state.lifts) l.starts = [];
+  for (const l of state.lifts) { l.starts = []; l.entry = new Map(); }
   for (const t of state.trails) t.forks = [];
   for (const t of state.trails) {
     const [sx, sz] = t.line[0], [ex, ez] = t.line[t.line.length - 1], top = state.lifts.filter((l) => near(sx, sz, l.x1, l.z1) < JOIN);
     const from = onTrail(sx, sz, t);
     top.forEach((l) => l.starts.push(t));
+    // A lift can also let off beside a run, partway down. Its riders ski the rest from there.
+    const beside = state.lifts.filter((l) => !top.includes(l)).filter((l) => {
+      const at = nearestOn(t, l.x1, l.z1);
+      return at > 0 && at < t.line.length - 6 && l.starts.push(t) && l.entry.set(t, at);
+    });
     if (!top.length && from) from.trail.forks.push({ at: from.at, trail: t });
-    t.fed = top.length > 0 || !!from;
+    t.fed = top.length > 0 || !!from || beside.length > 0;
     t.into = liftsNear(ex, ez).length ? null : onTrail(ex, ez, t);
     // A run may also spill onto another lift's summit, whose own runs carry on down.
     t.crest = !t.into && !liftsNear(ex, ez).length ? liftTopNear(ex, ez) : null;

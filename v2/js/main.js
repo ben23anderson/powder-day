@@ -10,7 +10,7 @@ import { FEATS, newFeat, drawPark, featSpot, span, studyPark } from './park.js';
 import { crowd, stepCrowd, drawCrowd, sendRider, onHill, FIG } from './skiers.js';
 import { openDay, stepEconomy, closeDay, nextMorning, priceMood } from './economy.js';
 import { LIFTS, BUILDINGS, LEVELS, RESORTS, STAGES, PLAZA } from './data.js';
-import { $, ui, money, drawTop, drawSpeed, drawPanel, drawDock, drawTray, drawParkFigures, drawLegend, drawReport, lineText, priceNote, toast } from './ui.js';
+import { $, ui, money, drawTop, drawSpeed, drawPanel, drawDock, drawTray, drawParkFigures, drawLegend, drawReport, lineText, priceNote, tramNote, toast } from './ui.js';
 import { paintLens, conditionName } from './lenses.js';
 
 const TRAIL_NAMES = ['Cornice', 'Backlight', 'Cold Smoke', 'Tumbleweed', 'Ptarmigan', 'Second Cup', 'Lost Glove', 'Moose Drool', 'Afterglow', 'Switchback', 'Ghost Pine', 'Last Call'];
@@ -380,9 +380,10 @@ function listen() {
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b) { act[b.dataset.do](b.dataset.v, b.dataset.k); if ($('page').contains(document.activeElement)) document.activeElement.blur(); } });
   document.addEventListener('input', (e) => {
     const key = e.target.dataset.feat;
-    if (key) { begin(`shape a ${FEATS[ui.park.feats[ui.feat].k].name.toLowerCase()}`); ui.park.feats[ui.feat][key] = +e.target.value; drawPark(ui.park); drawParkFigures(); view.shadowAge = 99; } if (e.target.id === 'price') { state.price = +e.target.value; $('priceNow').textContent = `$${state.price.toFixed(2)}`; $('priceNote').textContent = priceNote(); } });
+    if (key) { begin(`shape a ${FEATS[ui.park.feats[ui.feat].k].name.toLowerCase()}`); ui.park.feats[ui.feat][key] = +e.target.value; drawPark(ui.park); drawParkFigures(); view.shadowAge = 99; } if (e.target.id === 'price') { state.price = +e.target.value; $('priceNow').textContent = `$${state.price.toFixed(2)}`; $('priceNote').textContent = priceNote(); }
+    if (e.target.id === 'tram') { state.tramPrice = +e.target.value; $('tramNow').textContent = `$${state.tramPrice}`; $('tramNote').textContent = tramNote(); } });
   document.addEventListener('change', (e) => {
-    if (e.target.dataset.feat) { e.target.blur(); commit(ui.park); } if (e.target.id === 'price') e.target.blur(); if (e.target.id === 'rename') { ui.pick.item.name = e.target.value.trim() || ui.pick.item.name; makeLabels(); drawPanel(); } });
+    if (e.target.dataset.feat) { e.target.blur(); commit(ui.park); } if (['price', 'tram'].includes(e.target.id)) e.target.blur(); if (e.target.id === 'rename') { ui.pick.item.name = e.target.value.trim() || ui.pick.item.name; makeLabels(); drawPanel(); } });
   document.addEventListener('keydown', (e) => {
     if (document.body.classList.contains('intro')) return;
     if (e.target.tagName === 'INPUT' && e.target.type === 'text') { if (e.key === 'Enter') e.target.blur(); return; }

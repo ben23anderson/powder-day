@@ -5,6 +5,7 @@ import { heightAt, clamp, lerp, rng } from './terrain.js';
 import { state, ropeAt, liftsNear } from './resort.js';
 import { ridePark } from './park.js';
 import { wayTo, doorOf, lineEnd, findRack, racks } from './paths.js';
+import { tramPrice, tramPull } from './economy.js';
 import { LIFTS, BUILDINGS, PLAZA } from './data.js';
 import { FLEET, SKIS, JACKET_COLORS } from './models.js';
 import { sampleCrowd, clearHeat, condition, FOOD_REACH } from './lenses.js';
@@ -68,6 +69,7 @@ export const lineWait = (l) => l.queue.length / LIFTS[l.type].seats * (l.len * 2
 /** @private Beginners love a carpet, park riders lap a rope tow, and everyone else wants a chair. */
 function appeal(s, l) {
   const def = LIFTS[l.type];
+  if (def.tram) return 2.5 * tramPull();
   if (!def.surface) return 0.5 + Math.min(def.seats, 10) / 8;
   if (def.max < 300) return s.skill ? 0.03 : 2.4;
   return s.free && usable(l).some((t) => t.park) ? 3 : s.skill ? 0.08 : 1;
@@ -209,8 +211,9 @@ function runLift(l, dt) {
     if (c.d >= loop) {
       c.d -= loop;
       if (state.hour < 15.6 && l.open) c.riders = l.queue.splice(0, def.seats);
-      // Every ride pays, and a happy guest is worth more than a grumpy one. Short surface lifts charge less.
-      c.riders.forEach((s, i) => { s.mode = 'ride'; s.seat = i; crowd.rides++; crowd.lineTime += s.wait; state.today.tickets += FIG * state.sold * (def.surface ? 0.25 : 1) * (0.4 + s.mood / 115); });
+      // Every ride pays, and a happy guest is worth more than a grumpy one. Short surface lifts charge less, and a tram has its own ticket.
+      const fare = def.tram ? tramPrice() : state.sold * (def.surface ? 0.25 : 1);
+      c.riders.forEach((s, i) => { s.mode = 'ride'; s.seat = i; crowd.rides++; crowd.lineTime += s.wait; state.today[def.tram ? 'tram' : 'tickets'] += FIG * fare * (0.4 + s.mood / 115); });
     }
     const y = def.surface ? 0 : c.d < l.len ? ropeAt(l, c.d) : ropeAt(l, loop - c.d);
     c.riders.forEach((s) => {

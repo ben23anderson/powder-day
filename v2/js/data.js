@@ -13,7 +13,7 @@ export const LIFTS = {
   slowEight: { name: 'Eight-pack', seats: 8, speed: 7, gap: 42, cost: 280000, perM: 160, run: 4000, worth: 15, swift: 'eight', stage: 2 },
   eight: { name: 'High-speed eight-pack', seats: 8, speed: 12, gap: 40, cost: 520000, perM: 220, run: 6200, worth: 22, slow: 'slowEight', stage: 2 },
   gondola: { name: 'Gondola', note: 'Warm cabins', seats: 8, speed: 14, gap: 62, cost: 700000, perM: 260, run: 7800, worth: 26, cabin: true, stage: 2 },
-  tram: { name: 'Aerial tram', note: 'Two cabins of 100. Few trips, so give it a long climb', seats: 25, speed: 22, cost: 1400000, perM: 420, run: 11500, worth: 40, cabin: true, tram: true, stage: 3 }
+  tram: { name: 'Aerial tram', note: 'Two cabins of 100. Sells its own ticket', seats: 25, speed: 22, cost: 1400000, perM: 420, run: 11500, worth: 40, cabin: true, tram: true, stage: 3 }
 };
 
 // `seats` limits a food stop, `beds` a hotel, `cars` a parking lot. `r` is the pad graded beneath it.

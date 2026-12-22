@@ -7,7 +7,7 @@ import { LIFTS, BUILDINGS, STAGES } from './data.js';
 import { featUpkeep } from './park.js';
 import { clamp, rng } from './terrain.js';
 
-const LINES = { tickets: 0, food: 0, lessons: 0, rooms: 0, lifts: 0, staff: 0, grooming: 0, snow: 0, upkeep: 0, interest: 0 };
+const LINES = { tickets: 0, tram: 0, food: 0, lessons: 0, rooms: 0, lifts: 0, staff: 0, grooming: 0, snow: 0, upkeep: 0, interest: 0 };
 export const COSTS = ['lifts', 'staff', 'grooming', 'snow', 'upkeep', 'interest'];
 export const DAY_SPEED = 1 / 120;   // game hours per second at normal speed
 const rnd = rng(42);
@@ -27,6 +27,12 @@ export function fairPrice() {
   for (const b of state.buildings) { seen[b.type] = (seen[b.type] || 0) + 1; worth += BUILDINGS[b.type].worth / seen[b.type]; }
   return Math.max(1, Math.round(worth * (0.6 + state.reputation / 125) / RIDES * 4) / 4);
 }
+
+// A tram sells its own ticket, worth several ordinary rides. It follows the going rate until you set a price, which 0 stands for.
+export const fairTram = () => Math.round(fairPrice() * 3);
+export const tramPrice = () => state.tramPrice || fairTram();
+// How keen guests are on the tram at its price: 1 when it's fair, close to nobody at double.
+export const tramPull = () => clamp(1.75 - 0.75 * (tramPrice() / fairTram()) ** 1.7, 0.01, 1.6);
 
 export function parkingCap() { return state.buildings.reduce((n, b) => n + (BUILDINGS[b.type].cars || 0), 0); }
 

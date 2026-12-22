@@ -56,6 +56,7 @@ th{font-size:13px;color:var(--soft);font-weight:600}
 tr.sum td{font-weight:800;border-bottom:0;border-top:2px solid var(--ink);font-size:17px}
 .neg{color:#a42c08}
 input[type=range]{width:100%;height:44px;accent-color:var(--patrol);margin:0}
+p + .price{margin-top:22px}
 .price{display:flex;align-items:baseline;justify-content:space-between}.price b{font-size:34px;font-weight:800;line-height:1.1}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .goal{padding:12px 0;border-bottom:1px solid var(--rule)}

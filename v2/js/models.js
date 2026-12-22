@@ -78,6 +78,7 @@ export function buildingModel(type) {
     shellCache[type] = { body: T.mergeGeometries(o.body), glass: o.glass.length && T.mergeGeometries(o.glass) };
   }
   const g = new T.Group(), { body, glass } = shellCache[type];
+  for (const q of [body, glass]) if (q) q.userData.shared = true;
   for (const m of [new T.Mesh(body, solid), glass && new T.Mesh(glass, windows)]) if (m) { m.castShadow = m.receiveShadow = true; g.add(m); }
   return g;
 }

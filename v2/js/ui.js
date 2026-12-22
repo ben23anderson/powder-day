@@ -4,6 +4,7 @@ import { crowd, onHill, averageMood, FIG } from './skiers.js';
 import { fairPrice, demand, goals, loanLimit, parkingCap, COSTS, DAY_SPEED } from './economy.js';
 import { LIFTS, BUILDINGS, LEVELS, STAGES } from './data.js';
 import { LENSES, conditionName, FOOD_REACH } from './lenses.js';
+import { liftPrice } from './edit.js';
 
 export const $ = (id) => document.getElementById(id);
 export const ui = { tab: 'mountain', speed: 1, labels: 'all', lens: null, pick: null };
@@ -48,7 +49,7 @@ const PAGES = {
     <table><thead><tr><th></th><th>Today</th><th>${l ? 'Yesterday' : ''}</th></tr></thead><tbody>${Object.entries(NAMES).filter(([k]) => t[k] > 0 || l?.[k] > 0).map(([k, n]) => `<tr><td>${n}</td><td class="${COSTS.includes(k) ? 'neg' : ''}">${COSTS.includes(k) ? money(-t[k]) : money(t[k])}</td><td class="${COSTS.includes(k) ? 'neg' : ''}">${l ? (COSTS.includes(k) ? money(-l[k]) : money(l[k])) : ''}</td></tr>`).join('')}
     <tr class="sum"><td>So far</td><td>${money(net(t))}</td><td>${l ? money(l.profit) : ''}</td></tr></tbody></table>
     <p>Staff, grooming, rooms and interest are settled at closing.</p>
-    <h3>Snowmaking</h3><p>Adds about 2 in of base a night.</p>
+    <h3>Snowmaking</h3><p>Adds about 2 in of base a night. A deeper base keeps runs from getting skied off by the afternoon.</p>
     <button class="wide quiet" data-do="snow" aria-pressed="${state.snowmaking}">${state.snowmaking ? 'Guns are on. Turn off' : 'Turn the guns on tonight'}</button>
     <h3>Bank loan</h3><p>You owe ${money(state.debt)} of a ${money(loanLimit())} limit. Interest is ${money(state.debt * 0.0012)} a day.</p>
     <div class="pair"><button class="wide quiet" data-do="loan" data-v="${step}" ${state.debt + step > loanLimit() ? 'disabled' : ''}>Borrow ${money(step)}</button><button class="wide quiet" data-do="loan" data-v="${-step}" ${!state.debt || state.cash < Math.min(step, state.debt) ? 'disabled' : ''}>Repay ${money(Math.min(step, state.debt || step))}</button></div>`;
@@ -66,7 +67,7 @@ const PAGES = {
 
 export function priceNote() {
   const fair = fairPrice(), r = state.price / fair, date = new Date(state.date.getTime() + 864e5);
-  return `Guests think a day here is worth about $${fair}. ${r > 1.15 ? 'You’re charging more, and they notice.' : r < 0.8 ? 'You’re a bargain.' : 'Your price feels fair.'} Expect ${demand(state.price, state.tomorrow, date).toLocaleString('en-US')} guests tomorrow.`;
+  return `Guests think a day here is worth about $${fair}. ${r > 1.15 ? 'You’re charging more, and they notice.' : r < 0.8 ? 'You’re a bargain.' : 'Your price feels fair.'} Expect ${demand(state.price, state.tomorrow, date).toLocaleString('en-US')} guests tomorrow.${state.price !== state.sold ? ` Today’s guests paid $${state.sold}.` : ''}`;
 }
 
 export function drawPanel() {
@@ -77,17 +78,19 @@ export function drawPanel() {
 const ICON = {
   look: 'M5 3l14 8-6 2-2 6z',
   lift: 'M3 8 21 3M12 5.5V11M7 11h10v5H7zM7 19h10', trail: 'M14 3c-6 3 4 6-2 9s-6 5-1 9M19 3c-5 4 4 6-1 10s-6 4-3 8', building: 'M3 12 12 4l9 8M6 10v10h12V10M10 20v-5h4v5',
+  trees: 'M12 3l6 8h-4l5 7H5l5-7H6zM12 18v3',
   views: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14'
 };
 export function drawDock() {
-  $('dock').innerHTML = [['look', 'Select'], ['lift', 'Lift'], ['trail', 'Trail'], ['building', 'Building'], ['views', 'Views']]
+  $('dock').innerHTML = [['look', 'Select'], ['lift', 'Lift'], ['trail', 'Trail'], ['building', 'Building'], ['trees', 'Trees'], ['views', 'Views']]
     .map(([k, n]) => `<button data-do="tool" data-v="${k}" class="${ui.tool === k ? 'on' : ''} ${k === 'views' ? 'cut' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>${n}</button>`).join('');
 }
 
 // The tray below the map. It holds one thing at a time: a build in progress, the views, or whatever you selected.
 // `tip` is live guidance for a build: { text, bad, ok } where ok is the confirm button's label.
 export function drawTray(tip) {
-  const t = $('tray'), html = ui.tool === 'views' ? viewsHtml() : ui.tool !== 'look' ? buildHtml(tip) : ui.pick ? pickHtml(ui.pick) : '';
+  if (document.activeElement?.id === 'rename') return;   // don't redraw under someone's typing
+  const t = $('tray'), html = ui.tool === 'trees' ? treesHtml() : ui.tool === 'views' ? viewsHtml() : ui.tool !== 'look' ? buildHtml(tip) : ui.pick ? pickHtml(ui.pick) : '';
   const row = t.querySelector('.kinds'), was = row ? row.scrollLeft : 0;
   t.hidden = !html;
   t.innerHTML = html;
@@ -99,9 +102,9 @@ function buildHtml(tip) {
   const kinds = ui.tool === 'lift' ? Object.entries(LIFTS).map(([k, d]) => [k, d.name, `${money(d.cost)} + ${money(d.perM)}/m`, d.stage])
     : ui.tool === 'building' ? Object.entries(BUILDINGS).map(([k, d]) => [k, d.name, `${money(d.cost)}. ${d.note}`, d.stage])
       : ui.tool === 'trail' ? [[26, 'Narrow', '26 m wide'], [36, 'Standard', '36 m wide'], [48, 'Boulevard', '48 m wide']] : [];
-  const turn = ui.tool === 'building' || ui.tool === 'move';
+  const turn = ui.tool === 'building';
   // Once a lift or trail is under way the choices fold away so they don't cover the hill.
-  return `${tip.placing || ui.tool === 'move' ? '' : `<div class="kinds">${kinds.map(([k, n, note, st]) => `<button data-do="kind" data-v="${k}" class="${String(ui.kind) === String(k) ? 'on' : ''}" ${st > state.stage ? 'disabled' : ''}>${n}<small>${st > state.stage ? `Unlocks at ${STAGES[st].name}` : note}</small></button>`).join('')}</div>`}
+  return `${tip.placing ? '' : `<div class="kinds">${kinds.map(([k, n, note, st]) => `<button data-do="kind" data-v="${k}" class="${String(ui.kind) === String(k) ? 'on' : ''}" ${st > state.stage ? 'disabled' : ''}>${n}<small>${st > state.stage ? `Unlocks at ${STAGES[st].name}` : note}</small></button>`).join('')}</div>`}
   <p id="tip" class="facts ${tip.bad ? 'bad' : ''}" style="margin-top:8px">${tip.text}</p>
   <div class="acts">${turn ? '<button data-do="turn" data-v="1">Turn left</button><button data-do="turn" data-v="-1">Turn right</button>' : ''}${tip.placing ? '<button data-do="back">Undo point</button>' : ''}<button data-do="cancel">Cancel</button>${tip.ok ? `<button class="main" data-do="confirm" ${tip.bad ? 'disabled' : ''}>${tip.ok}</button>` : ''}</div>`;
 }
@@ -114,22 +117,33 @@ function viewsHtml() {
   <h3>Labels</h3>${pills('labels', ui.labels, [['all', 'Everything'], ['lifts', 'Lifts only'], ['off', 'None']])}`;
 }
 
-/** @private The card for a selected building, lift or trail. */
+/** @private */
+function treesHtml() {
+  const row = (act, now, list) => list.map(([k, n]) => `<button data-do="${act}" data-v="${k}" class="${now === k ? 'on' : ''}" aria-pressed="${now === k}">${n}</button>`).join('');
+  return `<div class="acts" style="margin-top:0">${row('kind', ui.kind, [['plant', 'Plant'], ['clear', 'Clear']])}<span class="gap"></span>${row('brush', ui.brush, [[20, 'Small'], [40, 'Medium'], [80, 'Large']])}</div>
+  <p class="facts" style="margin-top:8px">Paint on the mountain. It’s free. Use two fingers, or the right mouse button, to move the view.</p>`;
+}
+
+/** @private The card for a selected building, lift or trail. While something is dragged, its live figures replace the usual line. */
 function pickHtml({ kind, item }) {
-  const acts = [], b = kind === 'buildings' && BUILDINGS[item.type];
-  let name = item.name, facts;
+  const b = kind === 'buildings' && BUILDINGS[item.type], acts = [];
+  let facts, chips = '';
   if (b) {
-    name = b.name;
     facts = b.food ? `${(item.inside || 0) * FIG} of ${b.seats} seats taken. Feeds skiers within ${FOOD_REACH} m. Costs ${money(b.run)} a day.` : `${b.note}. Costs ${money(b.run)} a day.`;
-    acts.push('<button class="main" data-do="move">Move</button>', '<button data-do="turn" data-v="1">Turn left</button>', '<button data-do="turn" data-v="-1">Turn right</button>');
+    acts.push('<button data-do="turn" data-v="1">Turn left</button>', '<button data-do="turn" data-v="-1">Turn right</button>');
   } else {
-    facts = kind === 'lifts' ? `${LIFTS[item.type].name}, ${lineText(item)}. ${feet(item.len)} long, ${feet(item.drop)} of vertical.`
+    facts = kind === 'lifts' ? `${lineText(item)[0].toUpperCase() + lineText(item).slice(1)}. ${feet(item.len)} long, ${feet(item.drop)} of vertical.`
       : `${LEVELS[item.level].sign} ${LEVELS[item.level].name}, ${Math.round(item.steep * 100)}% at its steepest. ${conditionName(item)}, ${(item.count * FIG).toLocaleString('en-US')} people on it now.${item.dead ? ' It doesn’t reach a lift.' : ''}`;
+    const now = kind === 'lifts' ? item.type : item.width, price = (k) => liftPrice(k, item.x0, item.z0, item.x1, item.z1) - liftPrice(item.type, item.x0, item.z0, item.x1, item.z1);
+    const list = kind === 'lifts' ? Object.entries(LIFTS).map(([k, d]) => [k, d.name, d.stage > state.stage ? `Unlocks at ${STAGES[d.stage].name}` : k === now ? `${d.seats} seats` : `${price(k) > 0 ? '+' : ''}${money(price(k))}`, d.stage > state.stage])
+      : [[26, 'Narrow'], [36, 'Standard'], [48, 'Boulevard']].map(([k, n]) => { const d = (k - item.width) * item.line.length * 6; return [k, n, Math.abs(d) < 1 ? `${k} m wide` : `${d > 0 ? '+' : ''}${money(d)}`]; });
+    chips = `<div class="kinds slim">${list.map(([k, n, note, shut]) => `<button data-do="upgrade" data-v="${k}" class="${k === now ? 'on' : ''}" ${shut || k === now ? 'disabled' : ''}>${n}<small>${note}</small></button>`).join('')}</div>`;
+    if (ui.bend != null) acts.push('<button class="main" data-do="removeBend">Remove this bend</button>');
     acts.push(`<button data-do="pickOpen" class="${item.open ? 'on' : ''}">${item.open ? 'Open' : 'Closed'}</button>`);
     if (kind === 'trails') acts.push(`<button data-do="pickGroom" class="${item.groom ? 'on' : ''}">${item.groom ? 'Groomed nightly' : 'Left natural'}</button>`);
   }
-  acts.push(`<button class="danger" data-do="remove">${ui.sure ? 'Tap again to remove' : 'Remove'}</button>`);
-  return `<div class="headline"><div><h2>${name}</h2><p class="facts">${facts}</p></div><button class="x" data-do="cancel" aria-label="Close">×</button></div><div class="acts">${acts.join('')}</div>`;
+  acts.push('<button class="danger" data-do="remove">Remove</button>');
+  return `<div class="headline"><div>${b ? `<h2>${b.name}</h2>` : `<input type="text" id="rename" value="${item.name.replace(/"/g, '&quot;')}" maxlength="24" aria-label="Name">`}<p class="facts ${ui.live?.bad ? 'bad' : ''}">${ui.live ? ui.live.text : facts}</p></div><button class="x" data-do="cancel" aria-label="Close">×</button></div>${ui.live ? '' : `${chips}<div class="acts">${acts.join('')}</div>`}`;
 }
 
 export function drawLegend() {

@@ -200,17 +200,19 @@ export function trailProfile(line, map = terrain.h) {
 
 // Visit each grid point beside a line with its nearest spot: fn(index, distance, side offset, line position).
 export function alongLine(line, reach, fn) {
-  const near = new Map();
+  let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+  for (const [x, z] of line) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }
+  eachCell(x0 - reach, z0 - reach, x1 + reach, z1 + reach, (k) => { nearest[k] = 1e9; });
   for (let s = 0; s < line.length - 1; s++) {
     const [ax, az] = line[s], [bx, bz] = line[s + 1], dx = bx - ax, dz = bz - az, ll = dx * dx + dz * dz || 1;
     eachCell(Math.min(ax, bx) - reach, Math.min(az, bz) - reach, Math.max(ax, bx) + reach, Math.max(az, bz) + reach, (k, x, z) => {
-      const t = clamp(((x - ax) * dx + (z - az) * dz) / ll, 0, 1);
-      const ox = x - ax - dx * t, oz = z - az - dz * t, d = Math.hypot(ox, oz), was = near.get(k);
-      if (d <= reach && (!was || d < was[0])) near.set(k, [d, s + t]);
+      const t = clamp(((x - ax) * dx + (z - az) * dz) / ll, 0, 1), ox = x - ax - dx * t, oz = z - az - dz * t, d = Math.sqrt(ox * ox + oz * oz);
+      if (d <= reach && d < nearest[k]) { nearest[k] = d; along[k] = s + t; }
     });
   }
-  for (const [k, [d, s]] of near) fn(k, d, s);
+  eachCell(x0 - reach, z0 - reach, x1 + reach, z1 + reach, (k) => { if (nearest[k] < 1e9) fn(k, nearest[k], along[k]); });
 }
+const nearest = new Float64Array(V * V), along = new Float64Array(V * V);   // scratch space, reused by every call
 
 // Bench a trail into the hill: level from side to side, with cut and fill banks on the shoulders.
 export function gradeTrail(line, width, map = terrain.h) {

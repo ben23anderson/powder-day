@@ -55,6 +55,8 @@ It is a prototype. It doesn't save, it has one mountain, and the prices are a fi
 | `js/models.js` | Buildings, lifts, skiers, cars and snowcats |
 | `js/data.js` | Lift and building types, stages, and the three starting resorts |
 | `js/resort.js` | What is built, and how lifts and trails connect |
+| `js/edit.js` | Dragging, reshaping, prices, undo and the tree brush |
+| `js/draw.js` | Coloured strips for selections and sketches |
 | `js/skiers.js` | Skiers: lines, chairs, runs, food and mood |
 | `js/lenses.js` | Map views: traffic, mood, food reach, snow and steepness |
 | `js/economy.js` | Demand, daily profit and loss, reputation and goals |

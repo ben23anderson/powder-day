@@ -10,12 +10,28 @@ const JOIN = 45;                     // metres within which a run meets a lift t
 const REACH = 150;                   // metres skiers will glide from a run's end to a lift
 const near = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 
+// The resort is saved in this browser after every change and every night. A saved day starts again from the morning.
+const KEY = 'powder-day-v2', PLAIN = ['stage', 'cash', 'debt', 'reputation', 'price', 'dayNo', 'snowmaking', 'base', 'fresh', 'weather', 'tomorrow', 'bestGuests', 'bestProfit'];
+export function save() {
+  const bare = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+  const data = { ...bare(state, PLAIN), date: state.date.toISOString(), trees: [...state.trees].map((v, i) => (v ? [i, v] : 0)).filter(Boolean),
+    lifts: state.lifts.map((l) => bare(l, ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open'])), trails: state.trails.map((t) => bare(t, ['name', 'width', 'groom', 'open', 'pts', 'passes'])), buildings: state.buildings.map((b) => bare(b, ['type', 'x', 'z', 'rot'])) };
+  try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* private browsing: play on without saving */ }
+}
+export function saved() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }
+export function loadSaved() {
+  const d = saved(), trees = new Uint8Array(200 * 200);
+  for (const [i, v] of d.trees) trees[i] = v;
+  Object.assign(state, d, { date: new Date(d.date), trees, hour: 8.5, night: false });
+  rebuild();
+}
+
 export function loadResort(n) {
   const r = RESORTS[n];
   Object.assign(state, {
     stage: r.stage, cash: r.cash, debt: r.debt, reputation: r.reputation, price: r.price, date: new Date(r.date + 'T12:00'),
     hour: 8.5, night: false, dayNo: 1, snowmaking: false, base: 28 + n * 8, fresh: 3, weather: 'clear', tomorrow: 'snow',
-    bestGuests: 0, bestProfit: 0, history: [], lifts: [], trails: [], buildings: []
+    bestGuests: 0, bestProfit: 0, trees: new Uint8Array(200 * 200), lifts: [], trails: [], buildings: []
   });
   for (const l of r.lifts) state.lifts.push({ ...l, open: true });
   for (const t of r.trails) state.trails.push({ groom: true, ...t, pts: t.pts.map((p) => p.slice()), open: true });
@@ -41,7 +57,8 @@ export function rebuild() {
   const pads = state.buildings.filter((b) => b.type !== 'parking').map((b) => ({ x: b.x, z: b.z, r: BUILDINGS[b.type].r + 8 }));
   const homes = chalets().map((c) => ({ x: c[0], z: c[1], r: 13 }));
   paintSurface(state.trails, [PLAZA, ...pads, ...homes, ...lots.map((b) => ({ x: b.x, z: b.z, r: 48, square: true, rot: b.rot }))], layRoads(lots));
-  plantForest(underLift);
+  view.keepClear = underLift;
+  plantForest(state.trees);
   showModels();
   view.shadowAge = 99;
 }
@@ -166,7 +183,7 @@ export function steepest(line, y) {
 export const rate = (steep) => (steep < 0.395 ? 0 : steep < 0.475 ? 1 : steep < 0.7 ? 2 : 3);
 
 /** @private Nearest point on any other run, or null. */
-function onTrail(x, z, not) {
+export function onTrail(x, z, not) {
   let best = null, bd = JOIN;
   for (const t of state.trails) if (t !== not) t.line.forEach((p, i) => { const d = near(x, z, p[0], p[1]); if (d < bd) { bd = d; best = { trail: t, at: i }; } });
   return best;
@@ -187,14 +204,18 @@ function connect() {
     t.into = liftsNear(ex, ez).length ? null : onTrail(ex, ez, t);
     // A run may also spill onto another lift's summit, whose own runs carry on down.
     t.crest = !t.into && !liftsNear(ex, ez).length ? liftTopNear(ex, ez) : null;
-    t.dead = !t.fed || (!t.into && !t.crest && !liftsNear(ex, ez).length);
+    t.home = !!t.crest || liftsNear(ex, ez).length > 0;
   }
+  // A run is only useful if the runs it flows into eventually reach a lift.
+  for (let more = true; more;) { more = false; for (const t of state.trails) if (!t.home && t.into?.trail.home) t.home = more = true; }
+  for (const t of state.trails) t.dead = !t.fed || !t.home;
   for (const t of state.trails) t.forks.sort((a, b) => a.at - b.at);
 }
 
 /** @private */
 function showModels() {
-  if (view.built) view.scene.remove(view.built);
+  // Building shapes are cached and shared; everything else is rebuilt, so free the old copies.
+  if (view.built) { view.scene.remove(view.built); view.built.traverse((m) => { if (m.geometry && !m.geometry.userData.shared) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); }); }
   const g = view.built = new T.Group();
   for (const b of state.buildings) { const m = buildingModel(b.type); m.position.set(b.x, b.y, b.z); m.rotation.y = b.rot; m.userData.building = b; b.model = m; g.add(m); }
   for (const l of state.lifts) g.add(liftModel(l));

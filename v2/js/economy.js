@@ -17,8 +17,10 @@ export const loanLimit = () => [250000, 900000, 2500000, 5000000][state.stage];
 export function fairPrice() {
   let worth = 12;
   for (const l of state.lifts) if (l.open) worth += LIFTS[l.type].worth;
-  for (const t of openTrails()) worth += 2.2 + t.length / 900 + (t.groom ? 0.5 : 0);
-  for (const b of state.buildings) worth += BUILDINGS[b.type].worth;
+  for (const t of openTrails()) worth += (2.2 + (t.groom ? 0.5 : 0)) * Math.min(1, t.length / 600) + t.length / 900;
+  // A second lodge or hotel adds less than the first.
+  const seen = {};
+  for (const b of state.buildings) { seen[b.type] = (seen[b.type] || 0) + 1; worth += BUILDINGS[b.type].worth / seen[b.type]; }
   return Math.round(worth * (0.6 + state.reputation / 125));
 }
 
@@ -36,13 +38,13 @@ export const priceMood = () => clamp((fairPrice() - state.price) / fairPrice() *
 
 export function openDay() {
   state.today = { ...LINES };
-  state.expected = demand();
+  state.expected = demand(); state.sold = state.price;   // today's guests pay the price they came for
   state.arrived = 0; state.hour = 8.5; state.night = false; state.stageUp = null;
   clearCrowd();
 }
 
 // Share of the day's guests who have arrived by an hour: a morning rush, then a trickle.
-const arrivedBy = (hour) => clamp(1 - Math.exp(-Math.max(0, hour - 8.4) * 1.05), 0, 1);
+const arrivedBy = (hour) => clamp(1 - Math.exp(-Math.max(0, hour - 8.5) * 1.05), 0, 1);
 
 export function stepEconomy(dt) {
   const before = state.hour;
@@ -51,7 +53,7 @@ export function stepEconomy(dt) {
     const n = state.expected * (arrivedBy(state.hour) - arrivedBy(before)) / arrivedBy(14.5);
     crowd.due += n / FIG;
     state.arrived += n;
-    state.today.tickets += n * state.price;
+    state.today.tickets += n * state.sold;
     if (countOf('school')) state.today.lessons += n * [0.16, 0.13, 0.11, 0.1][state.stage] * 58;
   }
   const open = (state.hour - before) / 8;
@@ -94,6 +96,6 @@ export function nextMorning() {
 }
 
 export function goals() {
-  const s = { openTrails: openTrails().length, bestGuests: state.bestGuests, bestProfit: state.bestProfit, reputation: Math.round(state.reputation), debt: state.debt, count: countOf };
+  const s = { openTrails: openTrails().filter((t) => t.length > 350).length, bestGuests: state.bestGuests, bestProfit: state.bestProfit, reputation: Math.round(state.reputation), debt: state.debt, count: countOf };
   return STAGES[state.stage].goals.map(([name, test]) => { const [have, need] = test(s); return { name, have, need, done: have >= need }; });
 }

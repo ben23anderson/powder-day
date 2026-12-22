@@ -80,7 +80,7 @@ function maybeEat(s) {
 
 /** @private */
 function startRun(s, t, at = 0) {
-  s.mode = 'ski'; s.trail = t; s.at = at; s.part = 0; t.count++; t.passes = (t.passes || 0) + 1;
+  s.mode = 'ski'; s.trail = t; s.at = at; s.part = 0; t.count++; t.passes = (t.passes || 0) + clamp(36 / state.base, 0.5, 1.6);   // thin cover wears out sooner
   s.off = 0;
   if (at) return;
   const d = Math.min(t.level, 2) - s.skill;
@@ -138,14 +138,16 @@ function ski(s, dt) {
 
 /** @private Chairs circle the rope. Passing the bottom loads the line, passing the top lets riders off. */
 function runLift(l, dt) {
-  const def = LIFTS[l.type], loop = l.len * 2, move = l.open && !state.night && state.hour < 18 ? def.speed * dt : 0;
+  const def = LIFTS[l.type], loop = l.len * 2, riding = l.chairs.some((c) => c.riders.length), move = (l.open || riding) && !state.night && state.hour < 18 ? def.speed * dt : 0;
+  // A closed lift sends its line away and runs until everyone aboard is off.
+  if (!l.open) for (const s of l.queue.splice(0)) toLift(s);
   for (const c of l.chairs) {
     const was = c.d;
     c.d += move;
     if (was < l.len && c.d >= l.len) { for (const s of c.riders) unload(s, l); c.riders = []; }
     if (c.d >= loop) {
       c.d -= loop;
-      if (state.hour < 15.6) c.riders = l.queue.splice(0, def.seats);
+      if (state.hour < 15.6 && l.open) c.riders = l.queue.splice(0, def.seats);
       c.riders.forEach((s, i) => { s.mode = 'ride'; s.seat = i; crowd.rides++; crowd.lineTime += s.wait; });
     }
     const y = c.d < l.len ? ropeAt(l, c.d) : ropeAt(l, loop - c.d);

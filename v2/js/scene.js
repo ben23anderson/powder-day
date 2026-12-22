@@ -247,22 +247,24 @@ export function buildGround() {
 }
 
 // How wooded a spot is, 0 to 1: thick on lower slopes, thinning to nothing at the tree line.
-export function forestAt(x, z, y, grade) {
-  const n = noise(x / 170 + 3, z / 170 - 8) * 0.65 + noise(x / 60, z / 60) * 0.35;
-  const line = 390 + (noise(x / 240, z / 240) - 0.5) * 130;
-  return clamp(smooth(0.3, 0.52, n) * smooth(line, line - 90, y) * smooth(1.15, 0.75, grade) * (0.35 + 0.65 * smooth(4, 45, y)), 0, 1);
+const thick = (x, z) => smooth(0.3, 0.52, noise(x / 170 + 3, z / 170 - 8) * 0.65 + noise(x / 60, z / 60) * 0.35);
+const treeLine = (x, z) => 390 + (noise(x / 240, z / 240) - 0.5) * 130;
+export function forestAt(x, z, y, grade, wood = thick(x, z), line = treeLine(x, z)) {
+  return clamp(wood * smooth(line, line - 90, y) * smooth(1.15, 0.75, grade) * (0.35 + 0.65 * smooth(4, 45, y)), 0, 1);
 }
 
+let woods;   // the two noise maps behind the forest, worked out once because they never change
 export function refreshGround() {
+  woods ||= Array.from({ length: V * V }, (_, k) => { const x = (k % V) * CELL - HALF, z = ((k / V) | 0) * CELL - HALF; return [thick(x, z), treeLine(x, z)]; });
   const { h, ao } = terrain, g = view.ground.geometry;
   const p = g.attributes.position.array, n = g.attributes.normal.array, a = g.attributes.aux.array;
   for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
     const k = j * V + i, x = i * CELL - HALF, z = j * CELL - HALF;
     const l = h[k - (i > 0 ? 1 : 0)], r = h[k + (i < N ? 1 : 0)], t = h[k - (j > 0 ? V : 0)], b = h[k + (j < N ? V : 0)];
-    const nx = l - r, nz = t - b, ny = 2 * CELL, len = Math.hypot(nx, ny, nz);
+    const nx = l - r, nz = t - b, ny = 2 * CELL, len = Math.sqrt(nx * nx + ny * ny + nz * nz);
     p[k * 3] = x; p[k * 3 + 1] = h[k]; p[k * 3 + 2] = z;
     n[k * 3] = nx / len; n[k * 3 + 1] = ny / len; n[k * 3 + 2] = nz / len;
-    a[k * 2] = ao[k]; a[k * 2 + 1] = forestAt(x, z, h[k], Math.hypot(nx, nz) / ny);
+    a[k * 2] = ao[k]; a[k * 2 + 1] = forestAt(x, z, h[k], Math.sqrt(nx * nx + nz * nz) / ny, woods[k][0], woods[k][1]);
   }
   for (const key of ['position', 'normal', 'aux']) g.attributes[key].needsUpdate = true;
   g.computeBoundingSphere();
@@ -272,16 +274,19 @@ export function refreshGround() {
 export function paintSurface(trails, plazas, roads) {
   const { data, tex } = view.surface, px = SIZE / MAP, half = T.DataUtils.toHalfFloat;
   data.fill(0);
-  const dist = new Float32Array(MAP * MAP);
+  const dist = view.dist ||= new Float32Array(MAP * MAP);
   const strip = (line, reach, fn) => {
-    dist.fill(1e9);
+    let west = 1e9, north = 1e9, east = -1e9, south = -1e9;
+    for (const [x, z] of line) { west = Math.min(west, x); east = Math.max(east, x); north = Math.min(north, z); south = Math.max(south, z); }
+    const cell = (v) => clamp(((v + HALF) / px) | 0, 0, MAP - 1), a = cell(west - reach), b = cell(east + reach) + 1;
+    for (let j = cell(north - reach); j <= cell(south + reach); j++) dist.fill(1e9, j * MAP + a, j * MAP + b);
     for (let s = 0; s < line.length - 1; s++) {
       const [ax, az] = line[s], [bx, bz] = line[s + 1], dx = bx - ax, dz = bz - az, ll = dx * dx + dz * dz || 1, l = Math.sqrt(ll);
       const i0 = Math.max(0, ((Math.min(ax, bx) - reach + HALF) / px) | 0), i1 = Math.min(MAP - 1, ((Math.max(ax, bx) + reach + HALF) / px) | 0);
       const j0 = Math.max(0, ((Math.min(az, bz) - reach + HALF) / px) | 0), j1 = Math.min(MAP - 1, ((Math.max(az, bz) + reach + HALF) / px) | 0);
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
         const x = (i + 0.5) * px - HALF, z = (j + 0.5) * px - HALF, t = clamp(((x - ax) * dx + (z - az) * dz) / ll, 0, 1);
-        const d = Math.hypot(x - ax - dx * t, z - az - dz * t), k = j * MAP + i;
+        const ox = x - ax - dx * t, oz = z - az - dz * t, d = Math.sqrt(ox * ox + oz * oz), k = j * MAP + i;
         if (d > reach || d >= dist[k]) continue;
         dist[k] = d;
         fn(k * 4, d, ((x - ax) * dz - (z - az) * dx) / l);
@@ -328,24 +333,31 @@ function treeGeometry(cones, sides, rows, tip) {
   return T.mergeGeometries(parts);
 }
 
-const TILES = 8;                     // the forest is split into 8 x 8 patches so off-screen ones are skipped
-export function plantForest(keepClear) {
-  if (view.forest) { view.scene.remove(view.forest); view.forest.children.forEach((m) => m.dispose()); }
-  const rnd = rng(77), gap = innerWidth < 700 ? 12 : 9, tiles = Array.from({ length: TILES * TILES }, () => []);
-  for (let z = -HALF + 8; z < HALF - 8; z += gap) for (let x = -HALF + 8; x < HALF - 8; x += gap) {
-    const px = x + (rnd() - 0.5) * gap * 1.3, pz = z + (rnd() - 0.5) * gap * 1.3, size = 0.75 + rnd() * 0.75, roll = rnd();
-    if (roll > forestAt(px, pz, heightAt(px, pz, terrain.raw), gradeAt(px, pz, terrain.raw)) * 0.95) continue;
-    if (cleared(px, pz) || keepClear(px, pz)) continue;
-    const tile = (n) => clamp(((n + HALF) / SIZE * TILES) | 0, 0, TILES - 1);
-    tiles[tile(pz) * TILES + tile(px)].push([px, pz, size, roll]);
-  }
+const TILES = 8, PATCH = SIZE / TILES;   // the forest is split into 8 x 8 patches, so off-screen ones are skipped and an edit replants only its own
+// `trees` is the player's brushwork on a 12 m grid. `box` limits the work to the patches it touches: [x0, z0, x1, z1].
+export function plantForest(trees, box) {
+  const gap = innerWidth < 700 ? 12 : 9, o = new T.Object3D(), c = new T.Color();
   view.treeNear ||= treeGeometry([[2.9, 5.2, 1.4], [2.3, 4.6, 4.2], [1.6, 4.2, 7]], 7, 2, 0.62);
   view.treeFar ||= treeGeometry([[2.8, 7, 1.4], [1.9, 6, 5.2]], 5, 1, 0.3);
   view.treeMat ||= new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true, emissive: '#1a3a4a', emissiveIntensity: 0.12 });
-  view.forest = new T.Group();
-  const o = new T.Object3D(), c = new T.Color();
-  for (const spots of tiles) if (spots.length) {
-    const mesh = new T.InstancedMesh(view.treeFar, view.treeMat, spots.length);
+  if (!view.forest) { view.forest = new T.Group(); view.patches = []; view.scene.add(view.forest); }
+  for (let n = 0; n < TILES * TILES; n++) {
+    const x0 = (n % TILES) * PATCH - HALF, z0 = (n / TILES | 0) * PATCH - HALF, rnd = rng(77 + n * 131), spots = [];
+    if (box && (box[0] > x0 + PATCH || box[2] < x0 || box[1] > z0 + PATCH || box[3] < z0)) continue;
+    if (view.patches[n]) { view.forest.remove(view.patches[n]); view.patches[n].dispose(); view.patches[n] = null; }
+    // Where trees could stand never changes, so it is worked out once: x, z, size, a die roll and how wooded it is.
+    const could = (view.could ||= [])[n] ||= [];
+    if (!could.length) for (let z = z0; z < z0 + PATCH; z += gap) for (let x = x0; x < x0 + PATCH; x += gap) {
+      const px = clamp(x + (rnd() - 0.5) * gap * 1.3, 8 - HALF, HALF - 8), pz = clamp(z + (rnd() - 0.5) * gap * 1.3, 8 - HALF, HALF - 8), size = 0.75 + rnd() * 0.75, roll = rnd();
+      could.push([px, pz, size, roll, forestAt(px, pz, heightAt(px, pz, terrain.raw), gradeAt(px, pz, terrain.raw)) * 0.95]);
+    }
+    for (const [px, pz, size, roll, wooded] of could) {
+      const own = trees[((pz + HALF) / 12 | 0) * 200 + ((px + HALF) / 12 | 0)];
+      if (own === 1 || roll > (own === 2 ? 0.75 : wooded)) continue;
+      if (!cleared(px, pz) && !view.keepClear(px, pz)) spots.push([px, pz, size, roll]);
+    }
+    if (!spots.length) continue;
+    const mesh = view.patches[n] = new T.InstancedMesh(view.treeFar, view.treeMat, spots.length);
     spots.forEach(([x, z, s, roll], i) => {
       o.position.set(x, heightAt(x, z) - 1.5, z); o.rotation.y = roll * 40; o.scale.set(s, s * (0.95 + roll * 0.4), s); o.updateMatrix();
       mesh.setMatrixAt(i, o.matrix);
@@ -356,7 +368,6 @@ export function plantForest(keepClear) {
     mesh.userData.at = mesh.boundingSphere.center.clone();
     view.forest.add(mesh);
   }
-  view.scene.add(view.forest);
 }
 
 /** @private Close patches get the detailed tree, distant ones a simpler one. */

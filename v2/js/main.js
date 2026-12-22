@@ -28,7 +28,7 @@ function frame() {
   if (lost) return;
   view.timer.update();
   const dt = Math.min(0.1, view.timer.getDelta());
-  clock += dt;
+  clock += dt; easeOff(dt);
   if (!state.night) {
     // Fast speeds take several small steps, so skiers never jump past a turn.
     const total = dt * ui.speed, steps = Math.ceil(total / 0.09);
@@ -66,6 +66,17 @@ function frame() {
     if (['traffic', 'mood', 'snow'].includes(ui.lens)) paintLens(ui.lens);
     labelNumbers();
   }
+}
+// Drop the sharpness a little at a time on a device that can't keep up. Skiers stay just as smooth.
+let slow = 0, sharp = 0;
+/** @private */
+function easeOff(dt) {
+  if (document.hidden || !ui.playing) return;
+  slow = clamp(slow + (dt > 0.034 ? dt : -dt * 2), 0, 3);
+  if (slow < 2.5) return;
+  sharp ||= view.renderer.getPixelRatio();
+  slow = 0;
+  if (sharp > 0.8) { sharp = Math.max(0.8, sharp * 0.8); view.renderer.setPixelRatio(sharp); }
 }
 /** @private Don't redraw the panel from under someone's finger, or while they are part-way through reading it with a keyboard. */
 const busy = () => $('panel').matches(':active') || $('page').contains(document.activeElement);
@@ -136,6 +147,9 @@ function moveCamera(dt) {
   controls.update(dt);
   const floor = heightAt(camera.position.x, camera.position.z) + 9;
   if (Math.max(Math.abs(camera.position.x), Math.abs(camera.position.z)) < 1200 && camera.position.y < floor) camera.position.y = floor;
+  // Lift the view over a building instead of ending up inside it.
+  const near = state.buildings.find((b) => b.model && Math.hypot(b.x - camera.position.x, b.z - camera.position.z) < BUILDINGS[b.type].r + 3);
+  if (near) { const top = near.model.userData.top ??= new T.Box3().setFromObject(near.model).max.y + 5; if (camera.position.y < top) { camera.position.y = lerp(camera.position.y, top, 1 - Math.exp(-dt * 6)); camera.lookAt(controls.target); } }
 }
 
 // ------------------------------------------------------------ labels
@@ -182,6 +196,7 @@ const point = new T.Vector3();
 function freeArea() {
   const w = view.renderer.domElement.clientWidth, h = view.renderer.domElement.clientHeight, narrow = innerWidth <= 860;
   const tray = $('tray').hidden ? 84 : h - $('tray').offsetTop;
+  if (innerHeight <= 480 && innerWidth > 600) return { w, h, top: $('top').offsetHeight + 4, right: $('tray').hidden && !document.body.classList.contains('panel') ? w : w - 346, bottom: h - 70 };   // a phone on its side keeps its cards at the right
   return { w, h, top: $('top').offsetHeight + 4, right: narrow ? w : w - 348, bottom: h - (narrow && document.body.classList.contains('panel') ? h * 0.56 : tray) };
 }
 /** @private Peaks and lifts are placed first. A label with no clear spot is hidden until you move. */
@@ -219,6 +234,14 @@ function drawRibbons() {
 }
 
 // ------------------------------------------------------------ building
+/** @private The nearest place to a point where the chosen building may go, so it never starts out blocked. */
+function freeSpot(p) {
+  for (let r = 0; r < 260; r += 18) for (let i = 0; i < Math.max(1, r / 6); i++) {
+    const a = i / Math.max(1, r / 6) * Math.PI * 2, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
+    if (!siteProblem(ui.kind, x, z)) return { x, z };
+  }
+  return p;
+}
 /** @private */
 function setTool(tool) {
   cancelDrag();
@@ -231,7 +254,9 @@ function setTool(tool) {
   view.controls.brush = tool === 'trees';
   sketch.pts = []; sketch.hover = null; sketch.rot = 0;
   // A building appears in the middle of the view straight away, ready to drag, tap elsewhere or turn.
-  if (tool === 'building') { const f = freeArea(), p = pickGround(f.right / 2, (f.top + f.h * 0.55) / 2); if (p) sketch.pts = [p]; }
+  if (tool === 'building') { const f = freeArea(), p = pickGround(f.right / 2, (f.top + f.h * 0.55) / 2); if (p) sketch.pts = [freeSpot(p)]; }
+  // Lifts and trails need room to draw, so step back from a close-up.
+  if (['lift', 'trail'].includes(tool) && view.camera.position.distanceTo(view.controls.target) < 420) { const at = view.controls.target; lookAt(at.x, at.z, 900); }
   $('view').classList.toggle('build', !['look', 'views'].includes(tool));
   if (tool !== 'look') document.body.classList.remove('panel');
   drawDock(); drawSketch(); drawRibbons();
@@ -477,7 +502,11 @@ const act = {
     lookFeat();
     sendRider(t, f, (s, h) => toast(`${s.name}, ${['beginner', 'intermediate', 'expert'][s.skill]}: ${{ clean: 'landed it clean!', sketchy: 'wobbled, but rode it out.', crash: h.path?.zone === 'short' ? 'came up short and crashed.' : 'crashed.' }[h.end]}`));
   },
-  kind(v) { ui.kind = ui.tool === 'trail' ? +v : v; drawSketch(); },
+  kind(v) {
+    ui.kind = ui.tool === 'trail' ? +v : v;
+    if (siting() && sketch.pts.length && siteProblem(v, sketch.pts[0].x, sketch.pts[0].z)) sketch.pts = [freeSpot(sketch.pts[0])];
+    drawSketch();
+  },
   // Swap a chair for its high-speed or fixed-grip version, on a sketch or a lift that's already running.
   grip() {
     const now = LIFTS[ui.tool === 'lift' ? ui.kind : ui.pick.item.type], to = now.swift || now.slow;
@@ -560,10 +589,10 @@ const act = {
     toast(t.lit ? `${t.name} stays open until 9 PM.` : `${t.name} closes at dusk again. You got ${money(price)} back.`);
   },
   pickGroom() { ui.pick.item.groom = !ui.pick.item.groom; drawTray(); drawPanel(); },
-  lens(v) { ui.lens = v || null; paintLens(ui.lens); drawLegend(); drawRibbons(); labelNumbers(); drawTray(); },
+  lens(v) { ui.lens = v || null; paintLens(ui.lens); drawLegend(); drawRibbons(); labelNumbers(); if (v && innerWidth <= 860) setTool('look'); else drawTray(); },
   labels(v) { ui.labels = v; makeLabels(); drawTray(); },
   camera(v) { const s = view.summit; ({ front: () => flyTo(20, 120, 1500, 0.34, 0), above: () => flyTo(20, 60, 60, 26, 0), village: () => flyTo(PLAZA.x, PLAZA.z + 20, 230, 0.45, -0.4), summit: () => flyTo(s[0], s[1] + 60, 380, 0.4, 0.5) })[v](); },
-  look(v, k) { const q = state[k][v]; pick(k, q); if (k === 'buildings') lookAt(q.x, q.z, 210); else if (k === 'lifts') lookAt((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2, Math.max(180, q.len * 1.15)); else { const p = q.line[(q.line.length / 2) | 0]; lookAt(p[0], p[1], Math.max(380, q.length * 0.8)); } },
+  look(v, k) { const q = state[k][v]; if (ui.tool !== 'look') setTool('look'); pick(k, q); if (k === 'buildings') lookAt(q.x, q.z, 210); else if (k === 'lifts') lookAt((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2, Math.max(180, q.len * 1.15)); else { const p = q.line[(q.line.length / 2) | 0]; lookAt(p[0], p[1], Math.max(380, q.length * 0.8)); } },
   toggle(v, k) { state[k][v].open = !state[k][v].open; drawRibbons(); drawPanel(); },
   groom(v) { state.trails[v].groom = !state.trails[v].groom; drawPanel(); const why = groomPlan().missed.get(state.trails[v]); toast(why || (state.trails[v].groom ? 'The snowcats will groom it tonight.' : 'Left natural from tonight.')); },
   snow() { state.snowmaking = !state.snowmaking; drawPanel(); },

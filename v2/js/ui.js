@@ -162,7 +162,7 @@ function gripHtml(type, price) {
 /** @private */
 function buildHtml(tip) {
   const kinds = ui.tool === 'lift' ? liftKinds(ui.kind).map(([k, d]) => [k, d.name, `${money(d.cost)} + ${money(d.perM)}/m${d.note ? `. ${d.note}` : ''}`, d.stage])
-    : ui.tool === 'building' ? Object.entries(BUILDINGS).filter(([, d]) => d.group === ui.group).map(([k, d]) => [k, d.name, `${money(spec(k, 1).cost)}. ${d.note}`, d.stage])
+    : ui.tool === 'building' ? Object.entries(BUILDINGS).filter(([, d]) => d.group === ui.group).map(([k, d]) => [k, spec(k, 1).name, `${money(spec(k, 1).cost)}. ${d.note}`, d.stage])
       : ui.tool === 'trail' ? [[26, 'Narrow', '26 m wide'], [36, 'Standard', '36 m wide'], [48, 'Boulevard', '48 m wide']] : [];
   const turn = ui.tool === 'building';
   // Once a lift or trail is under way the choices fold away so they don't cover the hill.

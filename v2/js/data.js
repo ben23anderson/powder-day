@@ -29,10 +29,10 @@ export const BUILDINGS = {
   peak: { group: 'food', name: 'Peak lodge', tiers: ['Summit hut', 'Peak lodge', 'Skyline lodge'], note: 'Food up high, with a view', cost: 110000, run: 2900, r: 24, food: 36, seats: 60, rack: 36, worth: 10, stage: 1 },
   inn: { group: 'stay', name: 'Inn', tiers: ['Bunkhouse', 'Inn', 'Townhouses'], note: 'A first place to stay the night', cost: 90000, run: 2600, r: 24, beds: 70, worth: 8 },
   hotel: { group: 'stay', name: 'Slopeside hotel', tiers: ['Small hotel', 'Slopeside hotel', 'Grand hotel'], note: 'Rooms sold every night', cost: 220000, run: 7000, r: 42, beds: 180, worth: 18, stage: 1 },
-  shed: { group: 'crew', name: 'Snowcat shed', tiers: ['Cat shelter', 'Snowcat shed', 'Grooming center'], note: 'Snowcats are bought separately', cost: 15000, run: 250, r: 15, bays: 3, reach: 500, worth: 1 },
+  shed: { group: 'crew', name: 'Snowcat shed', tiers: ['Snowcat shed', 'Snowcat garage', 'Grooming center'], note: 'Snowcats are bought separately', cost: 15000, run: 250, r: 15, bays: 3, reach: 500, worth: 1 },
   patrol: { group: 'crew', name: 'Patrol hut', tiers: ['Patrol post', 'Patrol hut', 'Patrol station'], note: 'Patrollers reach injured guests nearby', cost: 20000, run: 900, r: 10, teams: 2, reach: 400, worth: 3 }
 };
-export const GROUPS = { base: 'Base area', food: 'Food and drink', stay: 'Places to stay', crew: 'Crews' };
+export const GROUPS = { base: 'Base', food: 'Food', stay: 'Lodging', crew: 'Crews' };
 
 // Buildings go up small and are upgraded in place. The figures above describe the level in `full`, normally the second.
 const STEPS = [{ cost: 0.5, size: 0.5, worth: 0.6, run: 0.6, reach: 0.8 }, { cost: 1, size: 1, worth: 1, run: 1, reach: 1 }, { cost: 2, size: 2, worth: 1.6, run: 1.8, reach: 1.25 }];

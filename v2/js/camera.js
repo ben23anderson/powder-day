@@ -3,7 +3,7 @@ import * as T from '../vendor/three.js';
 import { heightAt, clamp } from './terrain.js';
 import { view, pickGround } from './scene.js';
 
-const NEAR = 35, FAR = 2900, STEEP = 1.42, EDGE = 1150;   // STEEP keeps the view from tipping flat to the horizon
+const NEAR = 35, FAR = 2900, STEEP = 1.42, EDGE = 1100;   // STEEP keeps the view from tipping flat to the horizon
 const KEYS = { w: 'up', a: 'left', s: 'down', d: 'right', arrowup: 'up', arrowleft: 'left', arrowdown: 'down', arrowright: 'right', q: 'turnL', e: 'turnR', r: 'tiltUp', f: 'tiltDown', '+': 'in', '=': 'in', '-': 'out' };
 const TAP = { far: 9, long: 600 };
 
@@ -92,7 +92,7 @@ export function cameraControls(camera, canvas) {
     settle();
   };
   /** @private Put the target back on the ground in the middle of the view, so turning feels right on a slope. */
-  const settle = () => { const r = canvas.getBoundingClientRect(), p = pickGround(r.left + r.width / 2, r.top + r.height / 2); if (p) { const q = off.set(p.x, heightAt(p.x, p.z), p.z), d = q.distanceTo(camera.position); if (d > NEAR && d < FAR && Math.max(Math.abs(p.x), Math.abs(p.z)) < EDGE) c.target.copy(q); } };
+  const settle = () => { const r = canvas.getBoundingClientRect(), p = pickGround(r.left + r.width / 2, r.top + r.height / 2); if (p) { const q = off.set(p.x, heightAt(p.x, p.z), p.z), d = q.distanceTo(camera.position); if (d > NEAR && d < FAR) c.target.copy(q); } };
   for (const t of ['pointerup', 'pointercancel']) addEventListener(t, lift);
   addEventListener('blur', () => { fingers.clear(); c.held.clear(); two = tap = null; });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -112,7 +112,11 @@ export function cameraControls(camera, canvas) {
     const h = c.held, has = (a, b) => (h.has(a) ? 1 : 0) - (h.has(b) ? 1 : 0);
     if (h.size) {
       const go = range() * 0.9 * dt, a = heading(), x = has('right', 'left'), y = has('up', 'down');
-      if (x || y) slide((x * Math.cos(a) - y * Math.sin(a)) * go, (-x * Math.sin(a) - y * Math.cos(a)) * go);
+      if (x || y) {
+        slide((x * Math.cos(a) - y * Math.sin(a)) * go, (-x * Math.sin(a) - y * Math.cos(a)) * go);
+        const rise = (heightAt(c.target.x, c.target.z) - c.target.y) * (1 - Math.exp(-4 * dt));     // follow the ground up and down
+        c.target.y += rise; camera.position.y += rise;
+      }
       if (has('turnL', 'turnR') || has('tiltUp', 'tiltDown')) orbit(has('turnL', 'turnR') * -1.4 * dt, has('tiltUp', 'tiltDown') * -0.9 * dt);
       if (has('in', 'out')) zoom(Math.exp(-has('in', 'out') * 1.4 * dt));
     }

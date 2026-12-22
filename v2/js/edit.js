@@ -89,6 +89,7 @@ export function undo() { const l = swap(past.undo, past.redo); if (l) toast(`Und
 export function redo() { const l = swap(past.redo, past.undo); if (l) toast(`Redid: ${l}.`); }
 export function drawHist() {
   const b = (k, name, list, d) => `<button data-do="${k}" ${list.length ? '' : 'disabled'} title="${name}${list.length ? `: ${list[list.length - 1].label}` : ''}" aria-label="${name}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></button>`;
+  $('hist').hidden = !past.undo.length && !past.redo.length;
   $('hist').innerHTML = b('undo', 'Undo', past.undo, 'M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3') + b('redo', 'Redo', past.redo, 'M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3');
 }
 

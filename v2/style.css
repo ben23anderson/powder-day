@@ -1,5 +1,5 @@
 /* Powder Day V2. Colours and lettering come from real ski-area signs: spruce green, white, patrol orange. */
-:root{color-scheme:light;--side:348px;--spruce:#123f36;--deep:#0b2a24;--ink:#14211e;--soft:#53635e;--rule:#d9e0dd;--white:#fff;--wash:#f1f5f3;--patrol:#d93f12}
+:root{--bar:112px;--banner:0px;--row:0px;color-scheme:light;--side:348px;--spruce:#123f36;--deep:#0b2a24;--ink:#14211e;--soft:#53635e;--rule:#d9e0dd;--white:#fff;--wash:#f1f5f3;--patrol:#d93f12}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;overflow:hidden;background:#a9c2dc;color:var(--ink);font:600 15px/1.4 Overpass,"Helvetica Neue",Arial,sans-serif;font-variant-numeric:tabular-nums}
@@ -97,7 +97,7 @@ p + .price{margin-top:22px}
 .acts button{flex:1 1 auto;padding:0 14px;height:46px;border-radius:6px;background:var(--wash);white-space:nowrap}
 .acts .main{background:var(--patrol);color:#fff}.acts .on{background:var(--spruce);color:#fff}.acts .danger{color:#a42c08}.acts :disabled{opacity:.45}
 .headline{display:flex;gap:10px;align-items:flex-start}.headline div{flex:1}.headline .x{width:44px;font-size:22px;margin:-8px -8px 0 0}
-#toast{position:absolute;left:calc((100% - var(--side))/2);top:76px;transform:translateX(-50%);background:var(--deep);color:#fff;border-radius:7px;padding:11px 16px 9px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:min(440px,90vw);text-align:center}
+#toast{position:absolute;left:calc((100% - var(--side))/2);top:76px;transform:translateX(-50%);background:var(--deep);color:#fff;border-radius:7px;padding:11px 16px 9px;opacity:0;transition:opacity .25s;pointer-events:none;width:max-content;max-width:min(440px,90vw);text-align:center}
 #toast.on{opacity:1}
 
 /* opening screen */
@@ -127,7 +127,7 @@ p + .price{margin-top:22px}
   #dock,#tray,#toast{left:50%}#dock{bottom:10px;max-width:calc(100% - 16px)}#dock button{padding:0 11px}
   #tray{width:calc(100% - 16px);bottom:78px;padding:10px}.kinds{margin:0 -10px;padding:0 10px}.kinds button{flex:0 0 168px}
   .acts{gap:6px}.acts button{padding:0 10px}#tray{max-height:58vh;overflow-y:auto}
-  #legend{top:112px;left:8px;right:8px}#toast{top:118px}
+  #legend{left:8px;right:8px}
   .intro #intro{top:auto;width:100%;max-height:66%;padding:22px 20px}
   #intro h1{font-size:40px;margin-bottom:8px}#intro p{font-size:16px}.starts{margin:14px 0 8px;gap:8px}.starts button{padding:10px 14px 7px}
 }
@@ -153,7 +153,7 @@ p + .price{margin-top:22px}
 #hist button{width:46px;display:grid;place-items:center}#hist svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}#hist :disabled{opacity:.3}
 #rename{width:100%;border:0;border-bottom:1px dashed var(--rule);font-size:20px;font-weight:800;padding:0;height:30px;background:none}
 .kinds.slim{margin-top:10px}.kinds.slim button{flex:1 0 132px;padding:8px 12px 6px}.kinds.slim button.on:disabled{opacity:1}.acts .gap{flex:0 0 12px}
-@media(max-width:860px){#hist{right:8px;top:112px}#legend{right:112px;top:112px}#dock button{padding:0 8px}.kinds.slim button{flex-basis:112px}}
+@media(max-width:860px){#hist{right:8px}#legend{right:112px}#dock button{padding:0 8px}.kinds.slim button{flex-basis:112px}}
 @media(max-width:430px){#dock button{padding:0 6px}}
 
 /* park builder */
@@ -207,25 +207,27 @@ body{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}input[
 @media(max-width:860px){
   #compass{left:auto;right:8px;bottom:84px;bottom:calc(84px + env(safe-area-inset-bottom))}#compass button{width:44px;height:44px}#compass button+button:not(.help){display:none}
   .panel #compass,.night #compass{display:none}
-  #event{left:8px;right:8px;transform:none;max-width:none;top:116px;top:calc(116px + env(safe-area-inset-top))}#event div{flex:1}#event:not([hidden])~#toast{top:186px}
+  #event{left:8px;right:8px;transform:none;max-width:none}#event div{flex:1}
   #event:not([hidden])~#guide{display:none}
-  #guide{left:8px;right:8px;width:auto;top:116px;top:calc(116px + env(safe-area-inset-top));padding:10px 6px 8px 14px}
+  #guide{left:8px;right:8px;width:auto;padding:10px 6px 8px 14px}
   #top{padding-top:calc(8px + env(safe-area-inset-top))}#dock{bottom:calc(10px + env(safe-area-inset-bottom))}#tray{bottom:calc(78px + env(safe-area-inset-bottom))}#page,#report{padding-bottom:calc(28px + env(safe-area-inset-bottom))}
 }
 #report{padding-bottom:0}#report>.wide{position:sticky;bottom:0;margin:16px 0 0;box-shadow:0 0 0 14px #fff}#report::after{content:"";display:block;height:18px}
 @media(max-width:860px){body:has(#tray:not([hidden])) #compass{display:none}body:has(#hist:not([hidden])) #guide{right:112px}body:has(#tray:not([hidden])) #guide :is(small,b){display:none}#guide p{line-height:1.3}}
 #legend:not([hidden])~#toast{top:134px}
-@media(max-width:860px){#legend{right:8px;padding-right:46px;min-height:44px}body:has(#hist:not([hidden])) #legend{right:112px}#legend button{position:absolute;right:0;top:0}#legend:not([hidden])~#toast{top:215px}
-  body:has(#event:not([hidden])) #hist{top:176px}body:has(#event:not([hidden])) #legend{top:176px}#event:not([hidden])~#legend:not([hidden])~#toast{top:280px}}
-@media(max-width:860px){#guide:not([hidden])~#toast{top:216px}}
+@media(max-width:860px){#legend{right:8px;padding-right:46px;min-height:44px}body:has(#hist:not([hidden])) #legend{right:112px}#legend button{position:absolute;right:0;top:0}
+  /* Everything under the top bar stacks by measured height: the bar, then an event, then this row, then messages. main.js keeps the three figures. */
+  #event{top:calc(var(--bar) + 8px)}#hist,#legend,#guide{top:calc(var(--bar) + var(--banner) + 8px)}
+  #toast,#event:not([hidden])~#toast,#legend:not([hidden])~#toast,#guide:not([hidden])~#toast{top:calc(var(--bar) + var(--banner) + var(--row) + 8px)}}
+@media(max-width:350px){#figures div:nth-child(3){display:none}}
 @media(max-height:480px) and (min-width:600px){
   #top{height:52px;flex-wrap:nowrap;padding:4px 12px}#top::after{display:none}#figures{order:0;justify-content:center;gap:22px}.clock{margin:0}.clock span{display:none}
   #panel,#report{top:52px;left:auto;right:0;width:340px;height:auto;bottom:0}
   #dock{left:8px;transform:none;bottom:8px}#dock button{height:52px}
   #tray{left:auto;right:8px;transform:none;width:330px;top:60px;bottom:auto;max-height:calc(100% - 68px);overflow-y:auto}
-  #compass{right:auto;left:8px;top:60px;bottom:auto}#hist{right:auto;left:62px;top:60px}body:has(#event:not([hidden])) #hist{top:60px}
-  #guide,body:has(#hist:not([hidden])) #guide{left:8px;right:auto;top:112px;width:290px}#event{left:120px;right:auto;top:60px;max-width:360px}#toast,#legend:not([hidden])~#toast,#guide:not([hidden])~#toast{top:64px;left:36%}
-  #legend,body:has(#hist:not([hidden])) #legend{left:8px;right:auto;top:112px;max-width:300px}
+  #compass{right:auto;left:8px;top:60px;bottom:auto}#hist{right:auto;left:62px;top:60px}
+  #guide,body:has(#hist:not([hidden])) #guide{left:62px;right:auto;top:124px;width:290px}#event{left:162px;right:auto;top:60px;max-width:336px}#toast,#event:not([hidden])~#toast,#legend:not([hidden])~#toast,#guide:not([hidden])~#toast{top:auto;bottom:80px;left:8px;transform:none;max-width:420px}
+  #legend,body:has(#hist:not([hidden])) #legend{left:62px;right:auto;top:max(124px,calc(60px + var(--banner)));max-width:300px}
 }
 #next{display:none}
 #event.asks{flex-wrap:wrap;padding:12px 16px}#event .acts{display:flex;margin:0}#event .acts button{height:46px;background:#fff}
@@ -234,7 +236,6 @@ body{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}input[
   #tray .kinds:not(.slim){display:grid;grid-template-columns:1fr 1fr;max-height:18vh;overflow:hidden auto}#tray .kinds:not(.slim) button{padding:8px 10px 6px}
 }
 @media(max-width:430px){.who{display:none}#next{display:block;order:-1;text-align:left;font-size:13px;line-height:1.25;font-weight:400;color:#d9e8e3;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.speed button{width:36px}}
-body:has(#event.asks) #toast{top:auto;bottom:170px}
 @media(max-width:940px) and (max-height:480px){#tray .kinds:not(.slim){max-height:86px}}
 #compass .help{font-size:20px;font-weight:800}
 #help{width:min(720px,calc(100% - 24px));max-height:calc(100% - 32px);border:0;border-radius:12px;padding:18px 22px 22px;color:var(--ink);box-shadow:0 12px 60px #0b2a2488;overscroll-behavior:contain}#help::backdrop{background:#0b2a2499}
@@ -274,3 +275,5 @@ body.slim:not(.night){--side:0px}
 #picker b{font-size:19px;font-weight:800}#picker p{font-weight:400}#picker .bad{color:var(--patrol);font-weight:700}#picker .acts{display:flex;margin:12px 0 0}#picker .go{margin-left:auto;background:var(--patrol);color:#fff}
 @media(max-width:860px){.intro #intro{max-height:62%}#intro h2{font-size:26px}#menuBtn{order:5;width:40px;margin:0 -6px 0 -10px}}
 @media(max-height:480px) and (min-width:600px){.intro #intro{max-height:none;top:0;width:min(400px,55%)}#menuBtn{order:0}#picker{bottom:8px;padding:10px 14px}}
+@media(min-width:861px) and (min-height:481px){#legend,#event:not([hidden])~#toast{top:calc(76px + var(--banner))}#event:not([hidden])~#legend:not([hidden])~#toast{top:calc(134px + var(--banner))}}
+@media(max-height:480px) and (min-width:600px){#event.asks{flex-flow:row;align-items:center;gap:14px;padding:8px 12px;max-width:calc(100% - 170px)}}

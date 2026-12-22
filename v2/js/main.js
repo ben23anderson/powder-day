@@ -6,7 +6,7 @@ import { skierMesh, skiMesh, catModel, eventModel, windows, glow } from './model
 import { buildingModel, STYLES } from './buildings.js';
 import { state, loadResort, loadSaved, save, rebuild, openTrails, onTrail, leadsOn } from './resort.js';
 import { ribbon, ring, wipe } from './draw.js';
-import { past, setupEdit, forget, change, undo, redo, liftPrice, trailPrice, lightPrice, siteProblem, liftProblem, trailFacts, trailRibbon, snapTop, makeGrips, placeGrips, sketchGrip, cancelDrag, dragging, removeBend, keepPath, begin, commit, strokeStart, strokeAt, strokeEnd } from './edit.js';
+import { past, setupEdit, restHist, forget, change, undo, redo, liftPrice, trailPrice, lightPrice, siteProblem, liftProblem, trailFacts, trailRibbon, snapTop, makeGrips, placeGrips, sketchGrip, cancelDrag, dragging, removeBend, keepPath, begin, commit, strokeStart, strokeAt, strokeEnd } from './edit.js';
 import { FEATS, newFeat, drawPark, featSpot, span, studyPark } from './park.js';
 import { crowd, stepCrowd, drawCrowd, sendRider, onHill, FIG } from './skiers.js';
 import { wornTomorrow, hirePrice, openDay, stepEconomy, closeDay, nextMorning, priceMood, fairPrice, fairTram, ridePrice, tramPrice } from './economy.js';
@@ -67,7 +67,7 @@ function frame() {
   placeLabels(); placeGrips();
   uiClock += dt;
   if (uiClock > 0.5) {
-    uiClock = 0;
+    uiClock = 0; restHist();
     if (state.event?.over && view.show) showEvent();          // gates and arches come down, and the run opens again
     if (state.event?.fresh) { state.event.fresh = false; if (ui.speed > 1) { ui.speed = 1; drawSpeed(); } }
     drawTop(); drawBanner(); drawGuide();
@@ -233,6 +233,14 @@ function labelNumbers() {
 }
 
 const point = new T.Vector3();
+// The bar and banner change height with the phone, the text size and what they say, so whatever sits below them goes by these.
+const high = (id, gap = 8) => { const h = $(id).offsetHeight; return h && h + gap; };
+const stack = new ResizeObserver(() => {
+  const set = (name, v) => document.documentElement.style.setProperty(name, `${v}px`);
+  set('--bar', high('top', 0)); set('--banner', high('event')); set('--row', Math.max(high('hist'), high('legend'), high('guide')));
+});
+for (const id of ['top', 'event', 'hist', 'legend', 'guide']) stack.observe($(id));
+
 /** @private The part of the screen not covered by bars and panels. */
 function freeArea() {
   const w = view.renderer.domElement.clientWidth, h = view.renderer.domElement.clientHeight, narrow = innerWidth <= 860;
@@ -243,7 +251,7 @@ function freeArea() {
 /** @private Peaks and lifts are placed first. A label with no clear spot is hidden until you move. */
 function placeLabels() {
   const { w, h, top, right, bottom } = freeArea(), used = [];
-  for (const l of [$('legend'), $('hist')]) if (!l.hidden) used.push([l.offsetLeft, l.offsetTop, l.offsetWidth, l.offsetHeight]);
+  for (const l of [$('legend'), $('hist'), $('event'), $('guide')]) if (!l.hidden) used.push([l.offsetLeft, l.offsetTop, l.offsetWidth, l.offsetHeight]);
   // The building being placed goes ahead of everything, so it is never lost under a label.
   for (const q of sketch.tag ? [sketch.tag, ...view.labels] : view.labels) {
     let spot = null;

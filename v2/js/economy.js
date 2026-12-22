@@ -34,8 +34,8 @@ function worthOf() {
   return worth;
 }
 
-/** @private Past a small hill's worth, each addition lifts the price a little less, so income doesn't run away. */
-const goingRate = (worth) => (worth < 60 ? worth : Math.sqrt(60 * worth));
+/** @private A day on any hill is worth a fair bit, and everything you add lifts it. */
+const goingRate = (worth) => 68 + 0.33 * worth;
 // What one lift ride here is worth to a guest, to the nearest quarter.
 export const fairPrice = () => Math.max(1, Math.round(goingRate(worthOf()) * (0.6 + state.reputation / 125) / RIDES * 4) / 4);
 
@@ -57,7 +57,7 @@ const wornShare = () => openTrails().filter((t) => !t.smooth && roughAt(t, t.pas
 export function demand(weather = state.weather, date = state.date) {
   const pull = clamp(keen(state.markup), 0, 1.6);
   const show = bookedOn(state.season.day + Math.round((date - state.date) / 864e5));
-  const sky = { clear: 1.05, cloud: 0.95, snow: 1.1 }[weather], weekend = [0, 6].includes(date.getDay()) ? 1.25 : 0.9;
+  const sky = { clear: 1.05, cloud: 0.95, snow: 1.1 }[weather], weekend = [0, 6].includes(date.getDay()) ? 1.25 : 1;
   const want = STAGES[state.stage].market * worthOf() * (0.35 + state.reputation / 100) * pull * sky * weekend * (1 - 0.25 * wornShare()) * clamp(openTrails().length / 3, 0, 1) * (weekend > 1 ? 1 + 0.15 * perk('crowd') : 1) * (show && !show.off ? EVENTS[show.key].crowd : 1);
   return Math.round(Math.min(want, roomFor() * (show && !show.off ? EVENTS[show.key].crowd : 1), FLEET * FIG) / FIG) * FIG;
 }
@@ -79,8 +79,11 @@ export function openDay() {
 // Share of the day's guests who have arrived by an hour: a morning rush, then a trickle.
 const arrivedBy = (hour) => clamp(1 - Math.exp(-Math.max(0, hour - 8.5) * 1.05), 0, 1);
 
-/** @private What a full day's staff costs for the guests so far. */
-const wages = () => (2200 + state.arrived * [9, 22, 36, 62][state.stage]) * (1 - 0.1 * perk('crew'));
+export const PER_GUEST = 8;
+// Crews for the open lifts and the buildings, whoever turns up.
+export const crewPay = () => state.lifts.reduce((n, l) => n + (l.open ? LIFTS[l.type].run : 0), 0) + state.buildings.reduce((n, b) => n + specOf(b).run, 0);
+/** @private What a full day's staff costs, with a few more hands for each guest so far. */
+const wages = () => (1000 + crewPay() + state.arrived * PER_GUEST) * (1 - 0.1 * perk('crew'));
 /** @private Money in, less money out, so far today. */
 const net = () => Object.keys(LINES).reduce((s, k) => s + (COSTS.includes(k) ? -state.today[k] : state.today[k]), 0);
 /** @private Move what today has made since the last look into the bank, so cash climbs while the lifts turn. */

@@ -1,7 +1,7 @@
 // The season: its calendar, the events you host, the star rating, what may go wrong, and the bonus each winter ends with.
 import { heightAt, clamp, rng } from './terrain.js';
 import { state, openTrails, countOf } from './resort.js';
-import { LIFTS, specOf, NAMES_OF_RIDERS } from './data.js';
+import { LIFTS, specOf, NAMES_OF_RIDERS, PLAZA } from './data.js';
 import { groomedShare, patrolShare, patrolled, parkCover } from './ops.js';
 
 const rnd = rng(77);
@@ -60,11 +60,11 @@ export const EVENTS = {
   torch: { name: 'Torchlight parade', kind: 'torch', stage: 0, lead: 1, days: 1, from: 17.5, to: 19.5, cost: 2000, purse: 7000, share: 0.15, fame: 1.5, crowd: 1.1, venue: litRun, note: 'Instructors ski down after dark, torches in hand.', needs: () => [need('A run with lights', litRun() ? 1 : 0, 1)] },
   town: { name: 'Town ski race', kind: 'race', stage: 0, lead: 1, days: 1, from: 11, to: 14, cost: 4000, purse: 14000, share: 0.3, fame: 2, crowd: 1.15, venue: () => raceRun(450, 80), note: 'Neighbors, bragging rights and hot chocolate.', needs: race(450, 80) },
   jam: { name: 'Rail jam', kind: 'park', stage: 0, lead: 1, days: 1, from: 11, to: 14, cost: 5000, purse: 18000, share: 0.35, fame: 2.5, crowd: 1.2, venue: parkRun, note: 'Local riders, loud music, one good park.', needs: park(45) },
-  college: { name: 'College championships', kind: 'race', stage: 1, lead: 1, days: 1, from: 10.5, to: 14, cost: 20000, purse: 85000, share: 0.6, fame: 4, crowd: 1.25, venue: () => raceRun(600, 140), note: 'Forty teams who need lunch and good patrol.', needs: () => [...race(600, 140)(), need('Runs in reach of patrol', Math.round(patrolShare() * 100), 60, '%'), need('Seats for lunch', total('seats'), 120), starNeed(2)] },
-  concert: { name: 'Snow concert', kind: 'concert', stage: 1, lead: 1, days: 1, from: 15, to: 18, cost: 25000, purse: 95000, share: 0.6, fame: 3, crowd: 1.3, venue: () => null, note: 'A headline band plays the base village.', needs: () => [need('An après bar at level 2', Math.max(0, ...state.buildings.filter((b) => b.type === 'bar').map((b) => b.level)), 2), need('Parking spaces for guests', total('cars'), 1800), starNeed(2)] },
-  cup: { name: 'Grand Downhill', kind: 'race', stage: 2, lead: 2, days: 1, from: 10.5, to: 14, cost: 120000, purse: 620000, share: 1.2, fame: 7, crowd: 1.35, venue: () => raceRun(1000, 260), title: true, note: 'The fastest skiers alive, live on television.', needs: () => [...race(1000, 260)(), need('Race run in reach of patrol', Math.round((raceRun(1000, 260) ? patrolled(raceRun(1000, 260)) : 0) * 100), 90, '%'), need('Rooms for teams', total('beds'), 250), starNeed(3)] },
-  extreme: { name: 'Big Air Open', kind: 'park', stage: 2, lead: 2, days: 2, from: 11, to: 15, cost: 180000, purse: 900000, share: 1.6, fame: 8, crowd: 1.35, venue: parkRun, title: true, note: 'Big air, half pipe and night finals over two days.', needs: () => [...park(80)(), need('A half pipe in that park', parkRun()?.feats.filter((f) => f.k === 'pipe').length || 0, 1), need('A run with lights', litRun() ? 1 : 0, 1), need('Rooms for teams', total('beds'), 250), starNeed(3)] },
-  games: { name: 'Mountain Games', kind: 'games', stage: 3, lead: 2, days: 3, from: 10.5, to: 15, cost: 900000, purse: 4500000, share: 4, fame: 12, crowd: 1.4, venue: (d) => (d === 1 ? parkRun() : raceRun(1000, 260)), title: true, note: 'Three days, the whole world watching. The flame in your village never goes out.', needs: () => [...race(1000, 260)(), ...park(80)(), need('Silver or better at the Grand Downhill', hosted('cup') ? 1 : 0, 1), need('Silver or better at the Big Air Open', hosted('extreme') ? 1 : 0, 1), need('Rooms for athletes', total('beds'), 550), need('Parking spaces for guests', total('cars'), 2700), need('A gondola or tram', state.lifts.filter((l) => l.open && LIFTS[l.type].cabin).length, 1), need('Runs in reach of patrol', Math.round(patrolShare() * 100), 75, '%'), starNeed(4)] }
+  college: { name: 'College championships', kind: 'race', stage: 1, lead: 1, days: 1, from: 10.5, to: 14, cost: 20000, purse: 85000, share: 0.6, fans: 600, fame: 4, crowd: 1.25, venue: () => raceRun(600, 140), note: 'Forty teams who need lunch and good patrol.', needs: () => [...race(600, 140)(), need('Runs in reach of patrol', Math.round(patrolShare() * 100), 60, '%'), need('Seats for lunch', total('seats'), 120), starNeed(2)] },
+  concert: { name: 'Snow concert', kind: 'concert', stage: 1, lead: 1, days: 1, from: 15, to: 18, cost: 25000, purse: 95000, share: 0.6, fans: 600, fame: 3, crowd: 1.3, venue: () => null, note: 'A headline band plays the base village.', needs: () => [need('An après bar at level 2', Math.max(0, ...state.buildings.filter((b) => b.type === 'bar').map((b) => b.level)), 2), need('Parking spaces for guests', total('cars'), 1800), starNeed(2)] },
+  cup: { name: 'Grand Downhill', kind: 'race', stage: 2, lead: 2, days: 1, from: 10.5, to: 14, cost: 120000, purse: 620000, share: 1.2, fans: 1200, lift: true, fame: 7, crowd: 1.35, venue: () => raceRun(1000, 260), title: true, note: 'The fastest skiers alive, live on television.', needs: () => [...race(1000, 260)(), need('Race run in reach of patrol', Math.round((raceRun(1000, 260) ? patrolled(raceRun(1000, 260)) : 0) * 100), 90, '%'), need('Rooms for teams', total('beds'), 250), starNeed(3)] },
+  extreme: { name: 'Big Air Open', kind: 'park', stage: 2, lead: 2, days: 2, from: 11, to: 15, cost: 180000, purse: 900000, share: 1.6, fans: 1200, lift: true, fame: 8, crowd: 1.35, venue: parkRun, title: true, note: 'Big air, half pipe and night finals over two days.', needs: () => [...park(80)(), need('A half pipe in that park', parkRun()?.feats.filter((f) => f.k === 'pipe').length || 0, 1), need('A run with lights', litRun() ? 1 : 0, 1), need('Rooms for teams', total('beds'), 250), starNeed(3)] },
+  games: { name: 'Mountain Games', kind: 'games', stage: 3, lead: 2, days: 3, from: 10.5, to: 15, cost: 900000, purse: 4500000, share: 4, fans: 2400, lift: true, fame: 12, crowd: 1.4, venue: (d) => (d === 1 ? parkRun() : raceRun(1000, 260)), title: true, note: 'Three days, the whole world watching. The flame in your village never goes out.', needs: () => [...race(1000, 260)(), ...park(80)(), need('Silver or better at the Grand Downhill', hosted('cup') ? 1 : 0, 1), need('Silver or better at the Big Air Open', hosted('extreme') ? 1 : 0, 1), need('Rooms for athletes', total('beds'), 550), need('Parking spaces for guests', total('cars'), 2700), need('A gondola or tram', state.lifts.filter((l) => l.open && LIFTS[l.type].cabin).length, 1), need('Runs in reach of patrol', Math.round(patrolShare() * 100), 75, '%'), starNeed(4)] }
 };
 export const ready = (k) => EVENTS[k].needs().every((n) => n.done);
 export const bookedOn = (day) => (state.season.booked || []).find((b) => day >= b.day && day < b.day + EVENTS[b.key].days);
@@ -80,11 +80,39 @@ export function freeDays(k) {
   return out;
 }
 export function book(k, day) { state.season.booked.push({ key: k, day, scores: [] }); state.cash -= EVENTS[k].cost; }
-export function unbook(k) { const b = state.season.booked.find((q) => q.key === k && q.day > state.season.day); state.season.booked.splice(state.season.booked.indexOf(b), 1); state.cash += EVENTS[k].cost; }
+export function unbook(k) { const b = state.season.booked.find((q) => q.key === k && q.day > state.season.day); state.season.booked.splice(state.season.booked.indexOf(b), 1); state.cash += EVENTS[k].cost; freeLifts(); }
+
+// ------------------------------------------------------------ stands and event lifts
+// Stands with a view of the show: beside its run, or around the village square for a concert.
+export const standsFor = (trail) => state.buildings.filter((b) => b.type === 'stands' && (trail ? trail.line.some((p) => Math.hypot(p[0] - b.x, p[1] - b.z) < specOf(b).reach) : Math.hypot(PLAZA.x - b.x, PLAZA.z - b.z) < PLAZA.r + 80));
+/** @private */
+const seatsFor = (trail) => standsFor(trail).reduce((n, b) => n + specOf(b).fans, 0);
+// Lifts that let off at the top of, or beside, a run.
+export const liftsTo = (trail) => state.lifts.filter((l) => l.open && l.starts.includes(trail));
+// An event still to come, or on now. Only then can a lift be kept for athletes.
+export const planned = () => (state.season.booked || []).find((b) => !b.off && b.scores.length < EVENTS[b.key].days && b.day + EVENTS[b.key].days > state.season.day);
+/** @private With nothing left to host, every lift goes back to the guests. */
+const freeLifts = () => { if (!planned()) for (const l of state.lifts) l.event = false; };
+// Guests are kept off a reserved lift for the same hours the venue is roped off.
+export const reserved = (l) => !!l.event && !!state.event && state.event.kind !== 'concert' && state.hour > state.event.from - 1 && state.hour < state.event.to;
+// What bigger events like to have. It isn't required, but it's a fifth of the score.
+export function wishes(k) {
+  const e = EVENTS[k], out = [];
+  if (!e.fans) return out;
+  for (const t of new Set(Array.from({ length: e.days }, (_, d) => e.venue(d)))) {
+    const at = e.kind === 'concert' ? 'around the village square' : `beside ${t?.name || 'the run'}`;
+    out.push(need(`${e.fans.toLocaleString('en-US')} stand seats ${at}`, e.kind === 'concert' || t ? seatsFor(t) : 0, e.fans, ' seats'));
+    if (e.lift) out.push(need(`A lift to ${t?.name || 'the run'} kept for athletes`, t && liftsTo(t).some((l) => l.event) ? 1 : 0, 1));
+  }
+  return out;
+}
+// The run fans will want to see: the next event's, or the best race run.
+export const showRun = () => { const b = planned(); return (b && EVENTS[b.key].venue(Math.max(0, state.season.day - b.day))) || raceRun(450, 80); };
 
 // Morning of an event day. Without what it needs, it is called off and half the money is lost.
 export function openEvent() {
   state.event = null;
+  freeLifts();
   const b = bookedOn(state.season.day);
   if (!b || b.off) return;
   const e = EVENTS[b.key], leg = state.season.day - b.day, trail = e.venue(leg);
@@ -98,7 +126,8 @@ export const live = () => !!state.event && state.hour >= state.event.from && sta
 // Send competitors off at even gaps. `launch(trail, racer)` puts one on the snow.
 export function stepEvent(launch) {
   const v = state.event;
-  if (v && live()) ask(v);
+  // Whether athletes got their own lift is settled at the first start.
+  if (v && live()) { v.lifted ??= !!v.trail && liftsTo(v.trail).some((l) => l.event); ask(v); }
   if (!v || !live() || state.hour < (v.held || 0) || !v.field || !state.trails.includes(v.trail)) return;
   const gap = (v.e.to - v.e.from - 0.6) / v.field;
   if (v.sent < v.field && state.hour >= v.e.from + v.sent * gap) {
@@ -108,6 +137,13 @@ export function stepEvent(launch) {
   }
 }
 // A competitor is down. Races are won on time, park contests on points.
+// Athletes riding up a reserved lift, spread over the event: two warm-ups and a race each.
+export function athletes(l, seats) {
+  const v = state.event;
+  const due = v?.field * 3 * clamp((state.hour - v?.from + 1) / (v?.to - v?.from + 0.4), 0, 1);
+  if (!v?.field || !l.starts.includes(v.trail) || (v.rode || 0) >= due || state.hour > v.to - 0.4) return [];
+  return Array.from({ length: Math.min(2, seats) }, () => ({ id: v.rode = (v.rode || 0) + 1, athlete: true, lift: l, leaving: true, test: true, skill: 2, mood: 80, wait: 0, phase: 0, x: l.x0, y: 0, z: l.z0, yaw: 0, roll: 0 }));
+}
 export function finished(r) {
   const v = state.event;
   if (!v || r.torch) return;
@@ -160,13 +196,21 @@ export function closeEvent(mood, left) {
     { name: 'Care', most: 20, got: Math.max(4, 20 - Math.round(left * 8000 / Math.max(1500, state.arrived)) - (plan === 'bold' && off ? off * 4 : 0)), tip: left ? 'Nobody should wait for patrol. Add patrollers near busy runs.' : 'A bold plan in poor weather puts people at risk.' },
     { name: 'Your call', most: 20, got: !q || q.pick === 2 || q.pick === null ? 8 : right(q) ? 20 : 4, tip: !q || q.pick === 2 || q.pick === null ? 'Answer the question halfway through.' : 'Read the sign in the question before you answer.' }
   ];
+  if (v.e.fans) {
+    const seats = clamp(seatsFor(v.trail) / v.e.fans, 0, 1), most = v.e.lift ? 12 : 20, got = Math.round(seats * most) + (v.e.lift && v.lifted ? 8 : 0);
+    for (const p of parts) { p.most *= 0.8; p.got = Math.round(p.got * 0.8); }
+    parts.push({ name: 'Venue', most: 20, got, tip: seats < 1 ? `Build more stands ${v.trail ? `beside ${v.trail.name}` : 'around the village square'}.` : 'Keep a lift for the athletes.' });
+  }
   const score = parts.reduce((n, p) => n + p.got, 0), weak = parts.slice().sort((a, b) => a.got / a.most - b.got / b.most)[0];
   const pay = Math.round(purseOf(v.b.key) / v.e.days * clamp((score - 25) / 70, 0.1, 1.1) * (1 + 0.25 * perk('sponsor')));
+  // Fans buy a seat if there is one: up to six in ten of the day's guests.
+  const seated = Math.round(Math.min(seatsFor(v.trail), state.arrived * 0.6)), gate = seated * [10, 14, 20, 28][state.stage];
   v.b.scores.push(score);
   const last = v.leg === v.e.days - 1, avg = Math.round(v.b.scores.reduce((a, b) => a + b, 0) / v.b.scores.length);
-  const out = { name: v.e.name, key: v.b.key, score: last ? avg : score, parts, tip: weak.got < weak.most ? weak.tip : '', pay, last, leg: v.leg + 1, days: v.e.days, win: v.board[0]?.name, by: v.board[0]?.text, fame: v.e.fame / v.e.days * score / 75 };
+  const out = { name: v.e.name, key: v.b.key, score: last ? avg : score, parts, tip: weak.got < weak.most ? weak.tip : '', pay, seated, gate, last, leg: v.leg + 1, days: v.e.days, win: v.board[0]?.name, by: v.board[0]?.text, fame: v.e.fame / v.e.days * score / 75 };
   if (last) state.trophies.push({ key: v.b.key, score: avg, season: state.season.no });
   state.event = null;
+  if (last) freeLifts();
   return out;
 }
 export const medal = (score) => (score >= GOLD ? 'Gold' : score >= SILVER ? 'Silver' : 'Bronze');

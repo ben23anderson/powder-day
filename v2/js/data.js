@@ -29,10 +29,11 @@ export const BUILDINGS = {
   peak: { group: 'food', name: 'Peak lodge', tiers: ['Summit hut', 'Peak lodge', 'Skyline lodge'], note: 'Food up high, with a view', cost: 110000, run: 2900, r: 24, food: 36, seats: 60, rack: 36, worth: 10, stage: 1 },
   inn: { group: 'stay', name: 'Inn', tiers: ['Bunkhouse', 'Inn', 'Townhouses'], note: 'A first place to stay the night', cost: 90000, run: 2600, r: 24, beds: 70, worth: 8 },
   hotel: { group: 'stay', name: 'Slopeside hotel', tiers: ['Small hotel', 'Slopeside hotel', 'Grand hotel'], note: 'Rooms sold every night', cost: 220000, run: 7000, r: 42, beds: 180, worth: 18, stage: 1 },
+  stands: { group: 'show', name: 'Grandstand', tiers: ['Bleacher stand', 'Grandstand', 'Stadium stand'], note: 'Seats for fans beside a run', cost: 60000, run: 250, r: 18, fans: 1200, reach: 100, rows: [5, 8, 11], wide: [22, 28, 32], worth: 0 },
   shed: { group: 'crew', name: 'Snowcat shed', tiers: ['Snowcat shed', 'Snowcat garage', 'Grooming center'], note: 'Snowcats are bought separately', cost: 15000, run: 250, r: 15, bays: 3, reach: 500, worth: 1 },
   patrol: { group: 'crew', name: 'Patrol hut', tiers: ['Patrol post', 'Patrol hut', 'Patrol station'], note: 'Patrollers reach injured guests nearby', cost: 20000, run: 900, r: 10, teams: 2, reach: 400, worth: 3 }
 };
-export const GROUPS = { base: 'Base', food: 'Food', stay: 'Lodging', crew: 'Crews' };
+export const GROUPS = { base: 'Base', food: 'Food', stay: 'Lodging', crew: 'Crews', show: 'Events' };
 
 // Buildings go up small and are upgraded in place. The figures above describe the level in `full`, normally the second.
 const STEPS = [{ cost: 0.5, size: 0.5, worth: 0.6, run: 0.6, reach: 0.8 }, { cost: 1, size: 1, worth: 1, run: 1, reach: 1 }, { cost: 2, size: 2, worth: 1.6, run: 1.8, reach: 1.25 }];
@@ -43,7 +44,7 @@ export function spec(type, level) {
   return sheets[type + level] ||= (() => {
     const d = BUILDINGS[type], k = STEPS[level - fullLevel(type) + 1], out = { ...d, name: d.tiers[level - 1], level, size: k.size };
     for (const f of ['cost', 'run', 'worth', 'reach']) if (d[f]) out[f] = d[f] * k[f];
-    for (const f of ['seats', 'rack', 'beds', 'cars', 'lessons', 'rentals', 'bays', 'teams']) if (d[f]) out[f] = Math.min(Math.round(d[f] * k.size), f === 'bays' ? 5 : Infinity);
+    for (const f of ['seats', 'rack', 'beds', 'cars', 'lessons', 'rentals', 'bays', 'teams', 'fans']) if (d[f]) out[f] = Math.min(Math.round(d[f] * k.size), f === 'bays' ? 5 : Infinity);
     out.stage = level > 2 ? (d.stage || 0) + 1 : d.stage || 0;
     return out;
   })();

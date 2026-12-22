@@ -13,7 +13,7 @@ A cozy ski-area builder you play in the browser. Lay out lifts and trails, watch
 - Skiers with levels, moods and stories, who try harder runs and sometimes bail
 - Weather, changing snow, grooming, night skiing and avalanche control
 - Base and peak areas you lay out up close, parking, hotels and walkways
-- Terrain parks built feature by feature, contests and events
+- Terrain parks built feature by feature, and events with stands and event-only lifts
 - Points, permits, reputation, a five-day star rating, tiered milestones, scenarios and a daily mountain
 
 ## Run it locally

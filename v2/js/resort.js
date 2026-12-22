@@ -22,7 +22,7 @@ export function save() {
   // Part of a day is kept too, so leaving at lunch or at closing loses nothing.
   const day = { hour: state.hour, arrived: state.arrived, nightGuests: state.nightGuests, today: state.today, sold: state.sold, closed: state.night, up: !!state.stageUp, here: crowd.list.length, last: state.last && { ...state.last, notes: [] } };
   const data = { ...bare(state, PLAIN), day, date: state.date.toISOString(), trees: [...state.trees].map((v, i) => (v ? [i, v] : 0)).filter(Boolean),
-    lifts: state.lifts.map((l) => bare(l, ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open', 'wear', 'hold', 'slowed'])), trails: state.trails.map((t) => bare(t, ['name', 'width', 'groom', 'smooth', 'lit', 'open', 'pts', 'passes', 'feats'])), buildings: state.buildings.map((b) => bare(b, ['type', 'x', 'z', 'rot', 'id', 'nopath', 'cats', 'level', 'style'])), kept: state.kept, gone: state.gone, paths: state.paths.map((p) => ({ line: p.line.map((q) => q.map(Math.round)) })) };
+    lifts: state.lifts.map((l) => bare(l, ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open', 'wear', 'hold', 'slowed', 'event'])), trails: state.trails.map((t) => bare(t, ['name', 'width', 'groom', 'smooth', 'lit', 'open', 'pts', 'passes', 'feats'])), buildings: state.buildings.map((b) => bare(b, ['type', 'x', 'z', 'rot', 'id', 'nopath', 'cats', 'level', 'style'])), kept: state.kept, gone: state.gone, paths: state.paths.map((p) => ({ line: p.line.map((q) => q.map(Math.round)) })) };
   try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* private browsing: play on without saving */ }
 }
 export function saved() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }

@@ -134,6 +134,13 @@ const SHELLS = {
     // The cross stays red in every style, so help is easy to find.
     o.body.push(box(3.4, 3.4, 0.2, '#c8281b', 0, y, z), box(2.4, 0.8, 0.3, '#ffffff', 0, y + 1.3, z + 0.1), box(0.8, 2.4, 0.3, '#ffffff', 0, y + 0.5, z + 0.1), box(0.3, 9, 0.3, STEEL, w / 2 + 2, 0, 3), box(0.15, 1.8, 3, '#c8281b', w / 2 + 2, 7, 4.5));
   },
+  // Rows step up and back from the rail that faces the run. The largest has a roof.
+  stands(o, n) {
+    const { rows, wide } = BUILDINGS.stands, r = rows[n - 1], w = wide[n - 1], front = r * 0.9;
+    for (let i = 0; i < r; i++) o.body.push(box(w, 1 + i * 1.1, 1.8, i % 2 ? '#8f989d' : '#aeb7bb', 0, 0, front - i * 1.8));
+    o.body.push(box(w + 1, 1.4, 0.3, '#d93f12', 0, 0, front + 1.1));
+    if (n === 3) { for (const x of [-w / 2, 0, w / 2]) o.body.push(box(0.6, 20, 0.6, STEEL, x, 0, -front - 0.6)); o.body.push(part(new T.BoxGeometry(w + 2, 0.6, r * 1.5).rotateX(-0.12), look.trim, 0, 20, -front * 0.25)); }
+  },
   chalet(o) { wing(o, 13, 10, 2); chimney(o, 4, -2, 11); o.body.push(box(11, 0.4, 3, look.trim, 0, 0.5, 6.4)); },
   rack(o, n) {
     for (const z of [-3, 0, 3]) rail(o, 0, z, 15);

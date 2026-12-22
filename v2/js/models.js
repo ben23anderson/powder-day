@@ -1,7 +1,7 @@
 // Things you can see: lifts, chairs, skiers, cars and snowcats, all built from simple shapes.
 import * as T from '../vendor/three.js';
 import { heightAt, rng } from './terrain.js';
-import { LIFTS } from './data.js';
+import { LIFTS, specOf } from './data.js';
 
 export const SNOW = '#eef3f8', TIMBER = '#7a4f33', DARK = '#3b2a20', STONE = '#6f6c6a', PLASTER = '#d9cdbb', STEEL = '#59656e', GLASS = '#24343f';
 
@@ -203,6 +203,14 @@ function stand(x, z, yaw, seats = 60) {
   g.traverse((m) => { m.castShadow = m.isMesh; });
   return g;
 }
+/** @private A full house for a stand the player built. */
+function fansIn(b) {
+  const d = specOf(b), rows = d.rows[b.level - 1], wide = d.wide[b.level - 1], g = new T.Group(), sets = [[], []];
+  for (let r = 0; r < rows; r++) for (let x = -wide / 2 + 0.9, i = 0; x < wide / 2 - 0.4; x += 1.5, i++) { const y = 1 + r * 1.1, z = (rows * 0.9) - r * 1.8; sets[(i + r) % 2].push(box(0.9, 1.6, 0.8, JACKETS[(i * 7 + r * 3) % JACKETS.length], x, y, z), box(0.6, 0.6, 0.6, '#e8c3a4', x, y + 1.6, z)); }
+  g.userData.fans = sets.map((f) => { const m = new T.Mesh(T.mergeGeometries(f), solid); g.add(m); return m; });
+  g.position.set(b.x, heightAt(b.x, b.z), b.z); g.rotation.y = b.rot;
+  return g;
+}
 /** @private An arch across a run, with a banner. */
 function arch(t, i, color) {
   const [x, z] = t.line[i], [bx, bz] = t.line[Math.min(t.line.length - 1, i + 1)], [ax, az] = t.line[Math.max(0, i - 1)], w = t.width * 0.8;
@@ -211,22 +219,23 @@ function arch(t, i, color) {
   return m;
 }
 // Everything put up for an event: gates and arches on a race run, stands where the action is, or a stage in the village.
-export function eventModel(v, plaza) {
+export function eventModel(v, plaza, stands) {
   const g = new T.Group(), fans = [], t = v.trail, add = (m) => { g.add(m); fans.push(...(m.userData.fans || [])); };
+  for (const b of stands) add(fansIn(b));
   if (v.kind === 'concert') {
     const x = plaza.x - 34, z = plaza.z - 6, y = heightAt(x, z), s = new T.Mesh(T.mergeGeometries([box(18, 2, 10, '#22282c', 0, 0, 0), box(19, 1, 11, '#123f36', 0, 12, 0), ...[-8.5, 8.5].flatMap((q) => [box(0.6, 12, 0.6, STEEL, q, 0, 4.5), box(0.6, 12, 0.6, STEEL, q, 0, -4.5), box(3, 7, 3, '#15191c', q, 2, 2)]), box(14, 6, 0.4, '#d93f12', 0, 4, -4.4)]), solid);
     s.position.set(x, y, z); g.add(s);
     const lights = new T.Mesh(T.mergeGeometries([-6, -2, 2, 6].map((q) => box(1.4, 0.8, 0.8, GLASS, q, 11, 4))), windows); lights.position.copy(s.position); g.add(lights);
-    for (const o of [-13, 13]) add(stand(x + o, z + 24, Math.PI, 60));
+    if (!stands.length) for (const o of [-13, 13]) add(stand(x + o, z + 24, Math.PI, 60));
   } else {
     const last = t.line.length - 1, spot = (i, side) => { const [x, z] = t.line[i], [bx, bz] = t.line[Math.min(last, i + 1)], l = Math.hypot(bx - x, bz - z) || 1, nx = (bz - z) / l, nz = -(bx - x) / l, d = t.width / 2 + 9; return [x + nx * d * side, z + nz * d * side, Math.atan2(-nx * side, -nz * side)]; };
-    if (v.kind !== 'torch') { g.add(arch(t, 1, '#1467c8'), arch(t, Math.max(2, last - 3), '#d93f12')); add(stand(...spot(Math.max(0, last - 6), 1), 80)); add(stand(...spot(Math.max(0, last - 7), -1), 80)); }
+    if (v.kind !== 'torch') { g.add(arch(t, 1, '#1467c8'), arch(t, Math.max(2, last - 3), '#d93f12')); if (!stands.length) { add(stand(...spot(Math.max(0, last - 6), 1), 80)); add(stand(...spot(Math.max(0, last - 7), -1), 80)); } }
     if (v.kind === 'race') {
       const gates = [];
       for (let i = 5, n = 0; i < last - 5; i += 6, n++) { const [x, z] = t.line[i], [bx, bz] = t.line[i + 1], l = Math.hypot(bx - x, bz - z) || 1, o = (n % 2 ? 1 : -1) * t.width * 0.24; for (const q of [-2.5, 2.5]) { const px = x + (bz - z) / l * (o + q), pz = z - (bx - x) / l * (o + q), y = heightAt(px, pz); gates.push(box(0.35, 4.4, 0.35, n % 2 ? '#1467c8' : '#d8182c', px, y, pz)); } const px = x + (bz - z) / l * o, pz = z - (bx - x) / l * o; gates.push(box(5, 1.5, 0.2, n % 2 ? '#1467c8' : '#d8182c', px, heightAt(px, pz) + 2.7, pz, Math.atan2(bx - x, bz - z))); }
       if (gates.length) g.add(new T.Mesh(T.mergeGeometries(gates), solid));
     }
-    if (v.kind === 'park' && t.feats.length) { const top = t.feats.reduce((a, b) => (b.hard > a.hard ? b : a)), i = Math.max(1, t.dist.findIndex((d) => d > top.at + 12)); add(stand(...spot(i, 1), 80)); }
+    if (v.kind === 'park' && t.feats.length && !stands.length) { const top = t.feats.reduce((a, b) => (b.hard > a.hard ? b : a)), i = Math.max(1, t.dist.findIndex((d) => d > top.at + 12)); add(stand(...spot(i, 1), 80)); }
   }
   if (v.kind === 'torch') {
     g.userData.torches = Array.from({ length: v.field }, () => { const m = new T.Mesh(new T.ConeGeometry(1.1, 3.8, 6), new T.MeshBasicMaterial({ color: '#ffc44d', toneMapped: false })), halo = new T.Mesh(new T.SphereGeometry(4, 10, 8), new T.MeshBasicMaterial({ color: '#ff8a2a', transparent: true, opacity: 0.4, depthWrite: false, toneMapped: false })); m.add(halo); m.visible = false; g.add(m); return m; });

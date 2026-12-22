@@ -4,7 +4,7 @@ import { terrain, generate, heightAt, curve, clamp, lerp } from './terrain.js';
 import { view, setupScene, buildGround, updateSky, pickGround } from './scene.js';
 import { skierMesh, skiMesh, catModel, eventModel, windows, glow } from './models.js';
 import { buildingModel, STYLES } from './buildings.js';
-import { state, loadResort, loadSaved, saved, save, rebuild, openTrails, onTrail } from './resort.js';
+import { state, loadResort, loadSaved, saved, save, rebuild, openTrails, onTrail, leadsOn } from './resort.js';
 import { ribbon, ring, wipe } from './draw.js';
 import { past, setupEdit, forget, change, undo, redo, liftPrice, trailPrice, lightPrice, siteProblem, liftProblem, trailFacts, trailRibbon, snapTop, makeGrips, placeGrips, sketchGrip, cancelDrag, dragging, removeBend, keepPath, begin, commit, strokeStart, strokeAt, strokeEnd } from './edit.js';
 import { FEATS, newFeat, drawPark, featSpot, span, studyPark } from './park.js';
@@ -14,7 +14,7 @@ import { LIFTS, BUILDINGS, spec, specOf, LEVELS, RESORTS, STAGES, PLAZA } from '
 import { $, ui, money, drawTop, drawSpeed, drawPanel, drawDock, drawTray, drawParkFigures, drawLegend, drawReport, lineText, priceNote, tramNote, toast } from './ui.js';
 import { paintLens, conditionName, patrolledText } from './lenses.js';
 import { drawBanner, drawGuide } from './season-ui.js';
-import { setPlan, bookedOn, answer, SEASON, book, unbook, endSeason, held } from './events.js';
+import { standsFor, showRun, setPlan, bookedOn, answer, SEASON, book, unbook, endSeason, held } from './events.js';
 import { CAT, catCount, groomPlan, nightOn, closing } from './ops.js';
 
 const TRAIL_NAMES = ['Cornice', 'Backlight', 'Cold Smoke', 'Tumbleweed', 'Ptarmigan', 'Second Cup', 'Lost Glove', 'Moose Drool', 'Afterglow', 'Switchback', 'Ghost Pine', 'Last Call'];
@@ -140,7 +140,7 @@ function lookAt(x, z, dist) {
 function showEvent() {
   if (view.show) { view.scene.remove(view.show); view.show.traverse((m) => m.geometry?.dispose()); view.show = null; }
   const v = state.event;
-  if (v && (!v.trail || state.trails.includes(v.trail))) { view.show = eventModel(v, PLAZA); view.scene.add(view.show); }
+  if (v && (!v.trail || state.trails.includes(v.trail))) { view.show = eventModel(v, PLAZA, standsFor(v.trail)); view.scene.add(view.show); }
   view.shadowAge = 99;
 }
 /** @private */
@@ -267,7 +267,7 @@ function setTool(tool) {
   ui.group = 'base'; ui.styles = false;
   // One finger paints with the tree brush, so moving the view takes two.
   view.controls.brush = tool === 'trees';
-  sketch.pts = []; sketch.hover = null; sketch.rot = 0;
+  sketch.pts = []; sketch.hover = null; sketch.rot = 0; sketch.turned = false;
   // A building appears in the middle of the view straight away, ready to drag, tap elsewhere or turn.
   if (tool === 'building') { const f = freeArea(), p = pickGround(f.right / 2, (f.top + f.h * 0.55) / 2); if (p) sketch.pts = [freeSpot(p)]; }
   // Lifts and trails need room to draw, so step back from a close-up.
@@ -342,6 +342,12 @@ function plan() {
   return { cost: f.price, bad: !!f.bad || f.price > state.cash, ok: pts.length > 1 ? `Cut it for ${money(f.price)}` : '', text: f.bad || `${f.text} ${money(f.price)}.${poor(f.price)}` };
 }
 
+/** @private The way to turn a stand at a spot so it looks onto the nearest run. */
+function facing(p) {
+  let best = [0, 1], bd = 160;
+  for (const t of openTrails()) for (const q of t.line) { const d = Math.hypot(q[0] - p.x, q[1] - p.z); if (d < bd) { bd = d; best = [q[0] - p.x, q[1] - p.z]; } }
+  return Math.atan2(...best);
+}
 /** @private Show the sketch on the snow, coloured by how steep each stretch will ski. */
 function drawSketch() {
   wipe(sketch.group);
@@ -352,7 +358,9 @@ function drawSketch() {
   const tip = { ...plan(), placing: !siting() && sketch.pts.length > 0 }, all = sketch.hover ? [...sketch.pts, sketch.hover] : sketch.pts;
   sketch.tip = tip;
   if (siting() && sketch.pts.length) {
-    const p = sketch.pts[0], m = buildingModel(ui.kind, 1, state.style);
+    const p = sketch.pts[0];
+    if (ui.kind === 'stands' && !sketch.turned) sketch.rot = facing(p);
+    const m = buildingModel(ui.kind, 1, state.style);
     m.position.set(p.x, heightAt(p.x, p.z), p.z); m.rotation.y = sketch.rot;
     const el = document.createElement('div');
     el.className = `place ${tip.bad ? 'no' : 'yes'}`; el.textContent = spec(ui.kind, 1).name;
@@ -524,6 +532,10 @@ const act = {
   },
   kind(v) {
     ui.kind = ui.tool === 'trail' ? +v : v;
+    sketch.turned = false;
+    // Stands start by the finish of the run fans will come to see.
+    const run = v === 'stands' && showRun();
+    if (run) { const [x, z] = run.line[Math.max(0, run.line.length - 9)]; sketch.pts = [freeSpot({ x, z })]; lookAt(x, z, 420); }
     if (siting() && sketch.pts.length && siteProblem(v, sketch.pts[0].x, sketch.pts[0].z)) sketch.pts = [freeSpot(sketch.pts[0])];
     drawSketch();
   },
@@ -561,9 +573,17 @@ const act = {
   cancel() { if (ui.tool === 'look') pick(); else setTool('look'); },
   turn(v) {
     const by = v * Math.PI / 12;
-    if (siting()) { sketch.rot += by; return drawSketch(); }
+    if (siting()) { sketch.turned = true; sketch.rot += by; return drawSketch(); }
     const b = ui.pick.item;
     change(`turn the ${specOf(b).name.toLowerCase()}`, () => { b.rot += by; });
+  },
+  // Keep a lift for athletes while an event is on, as long as guests still have another.
+  reserve(v) {
+    const l = state.lifts[v];
+    if (!l.event && !state.lifts.some((q) => q !== l && q.open && !q.event && leadsOn(q))) return toast('Guests need at least one other lift to ride.');
+    l.event = !l.event;
+    save(); drawTray(); drawPanel(); if (state.night) drawReport();
+    toast(l.event ? `${l.name} is for the event only while it’s on.` : `${l.name} is open to guests all day.`);
   },
   group(v) { ui.group = v; act.kind(Object.keys(BUILDINGS).find((k) => BUILDINGS[k].group === v)); },
   // Raise or lower a building's level. You pay, or get back, only the difference.

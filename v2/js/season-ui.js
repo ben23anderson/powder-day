@@ -1,7 +1,7 @@
 // Screens for the season: calendar and events, stars and trophies, tomorrow's decision, the winter recap and the first steps.
 import { state } from './resort.js';
 import { $, ui, money } from './ui.js';
-import { SEASON, EVENTS, PERKS, freeDays, bookedOn, ready, live, medal, purseOf, planChoices, planFor, kindOn, openCall, perkChoices, stars, starParts, troubleText } from './events.js';
+import { wishes, liftsTo, SEASON, EVENTS, PERKS, freeDays, bookedOn, ready, live, medal, purseOf, planChoices, planFor, kindOn, openCall, perkChoices, stars, starParts, troubleText } from './events.js';
 import { STAGES } from './data.js';
 import { wornTomorrow, hirePrice } from './economy.js';
 
@@ -17,7 +17,7 @@ function calendarHtml() {
   }).join('')}</div>`;
 }
 /** @private What an event asks for, ticked off. */
-const needsHtml = (k) => `<ul class="needs">${EVENTS[k].needs().map((n) => `<li class="${n.done ? 'yes' : ''}">${n.name}${n.done || (n.need === 1 && !n.have) ? '' : `<small>You have ${n.have.toLocaleString('en-US')}${n.unit}</small>`}</li>`).join('')}</ul>`;
+const needsHtml = (list) => `<ul class="needs">${list.map((n) => `<li class="${n.done ? 'yes' : ''}">${n.name}${n.done || (n.need === 1 && !n.have) ? '' : `<small>You have ${n.have.toLocaleString('en-US')}${n.unit}</small>`}</li>`).join('')}</ul>`;
 
 /** @private */
 function eventHtml(k) {
@@ -25,7 +25,7 @@ function eventHtml(k) {
   const won = state.trophies.filter((t) => t.key === k).sort((p, q) => q.score - p.score)[0], waiting = b && state.season.day < b.day;
   const note = shut ? `At ${STAGES[e.stage].name.toLowerCase()}` : b ? (b.off ? 'Called off' : waiting ? `Booked for ${weekday(b.day, true)}` : state.season.day < b.day + e.days ? 'On now' : days.length ? 'Try again for Silver' : 'Done this winter') : ok ? (days.length ? 'Ready to book' : 'No free days left this winter') : `${e.needs().filter((n) => n.done).length} of ${e.needs().length} ready`;
   return `<div class="event ${e.title ? 'title' : ''} ${open ? 'open' : ''}"><button class="go" data-do="event" data-v="${k}" aria-expanded="${open}"><span>${e.name}${won ? ` <em>${medal(won.score)}</em>` : ''}</span><small class="${ok && !shut && !b ? 'good' : ''}">${note}</small></button>
-    ${open ? `<p>${e.note} ${e.days > 1 ? `${e.days} days. ` : ''}Costs ${money(e.cost)} to host. Sponsors pay up to ${money(Math.round(purseOf(k) * 1.1))} for a great show, and it brings bigger crowds.${e.venue(0) && e.kind !== 'torch' ? ` ${e.venue(0).name} closes to guests while it’s on.` : ''}</p>${needsHtml(k)}
+    ${open ? `<p>${e.note} ${e.days > 1 ? `${e.days} days. ` : ''}Costs ${money(e.cost)} to host. Sponsors pay up to ${money(Math.round(purseOf(k) * 1.1))} for a great show, and it brings bigger crowds.${e.venue(0) && e.kind !== 'torch' ? ` ${e.venue(0).name} closes to guests while it’s on.` : ''}</p>${needsHtml(e.needs())}${e.fans ? `<p>It scores better with these. Not required.${e.lift ? ' Reserve the lift once a day is booked.' : ''}</p>${needsHtml(wishes(k))}` : ''}
     ${!shut && ok && days.length ? `<p>${state.cash < e.cost ? 'You can’t afford it yet.' : 'Pick a day:'}</p><div class="acts">${days.map((d) => `<button data-do="book" data-v="${d}" data-k="${k}" ${state.cash < e.cost ? 'disabled' : ''}>${weekday(d)}</button>`).join('')}</div>` : ''}
     ${waiting && !ok ? '<p class="bad">Not ready. If it still isn’t on the morning, the event is called off and you lose half the cost.</p>' : ''}
     ${waiting ? `<div class="acts"><button class="danger" data-do="unbook" data-v="${k}">Cancel it, +${money(e.cost)}</button></div>` : ''}` : ''}</div>`;
@@ -49,12 +49,18 @@ export function seasonHtml() {
 
 // The parts of the evening report that look ahead: the event just held, what tomorrow brings, or the end of the winter.
 export function eventResult(r) {
-  return r ? `<div class="up ${r.score >= 80 ? 'gold' : ''}"><h2>${r.name}${r.days > 1 && !r.last ? `, day ${r.leg}` : `: ${medal(r.score)}`}</h2><p>${r.win ? `${r.win} won with ${r.by}. ` : ''}The show scored ${r.score} out of 100. Sponsors paid ${money(r.pay)}.</p><p>${r.parts.map((q) => `${q.name} ${q.got}/${q.most}`).join(', ')}.</p>${r.tip ? `<p><b>Next time:</b> ${r.tip}</p>` : ''}</div>` : '';
+  return r ? `<div class="up ${r.score >= 80 ? 'gold' : ''}"><h2>${r.name}${r.days > 1 && !r.last ? `, day ${r.leg}` : `: ${medal(r.score)}`}</h2><p>${r.win ? `${r.win} won with ${r.by}. ` : ''}The show scored ${r.score} out of 100. Sponsors paid ${money(r.pay)}${r.gate ? `, and ${r.seated.toLocaleString('en-US')} fans in your stands paid ${money(r.gate)}` : ''}.</p><p>${r.parts.map((q) => `${q.name} ${q.got}/${q.most}`).join(', ')}.</p>${r.tip ? `<p><b>Next time:</b> ${r.tip}</p>` : ''}</div>` : '';
 }
 /** @private How to set up tomorrow's event. */
 function planHtml(b) {
   const day = state.season.day + 1, now = planFor(b, day);
-  return `<div class="trouble"><b>How should the crew set it up?</b><div class="picks">${planChoices(kindOn(b, day)).map(([k, n, note]) => `<button data-do="plan" data-v="${k}" class="${now === k ? 'on' : ''}" aria-pressed="${now === k}">${n}<small>${note}</small></button>`).join('')}</div></div>`;
+  return `<div class="trouble"><b>How should the crew set it up?</b><div class="picks">${planChoices(kindOn(b, day)).map(([k, n, note]) => `<button data-do="plan" data-v="${k}" class="${now === k ? 'on' : ''}" aria-pressed="${now === k}">${n}<small>${note}</small></button>`).join('')}</div>${liftPicks(b, day)}</div>`;
+}
+/** @private Which lift to keep for athletes, for events that like one. */
+function liftPicks(b, day) {
+  const e = EVENTS[b.key], run = e.lift && e.venue(day - b.day), list = run ? liftsTo(run) : [];
+  if (!list.length) return '';
+  return `<b>Keep a lift for the athletes?</b><p>Guests use your other lifts while the event is on, so a quiet or spare one is best.</p><div class="picks">${list.map((l) => `<button data-do="reserve" data-v="${state.lifts.indexOf(l)}" class="${l.event ? 'on' : ''}" aria-pressed="${!!l.event}">${l.name}<small>${l.event ? 'Kept for the event' : 'Open to guests'}</small></button>`).join('')}</div>`;
 }
 /** @private Runs that will ski badly in the morning, with a way to save them tonight. */
 function wornHtml() {

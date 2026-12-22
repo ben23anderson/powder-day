@@ -116,7 +116,7 @@ export function closeDay() {
   const t = state.today, lit = nightOn() ? openTrails().filter((r) => r.lit).length : 0, km = groomTonight() / 1000, guests = Math.round(state.arrived);
   t.staff = wages();
   const show = closeEvent(averageMood(), patrol.left);
-  t.events = show ? show.pay : 0;
+  t.events = show ? show.pay + show.gate : 0;
   t.lights = lit * LIGHTS.run;
   t.claims = patrol.left * 2500;
   t.grooming = km * 500 + catCount() * CAT.run + openTrails().reduce((s, r) => s + r.feats.reduce((n, f) => n + featUpkeep(f), 0), 0);

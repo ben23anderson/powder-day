@@ -328,13 +328,20 @@ export function alongLine(line, reach, fn) {
 }
 const nearest = new Float64Array(V * V), along = new Float64Array(V * V);   // scratch space, reused by every call
 
+// Where runs meet they share the ground. A run holds it most firmly along its middle, and lets go toward its edges and its ends.
+export const grip = (d, reach, s, line) => (1 - d / reach) * lerp(0.2, 1, smooth(0, 12, Math.min(s, line.length - 1 - s))) * (1 + line.length / 600);
+export const share = (mine, theirs) => mine ** 4 / (mine ** 4 + theirs ** 4 || 1);
+
 // Bench a trail into the hill: level from side to side, with cut and fill banks on the shoulders.
-export function gradeTrail(line, width, map = terrain.h) {
+// `held` remembers the firmest grip on each point so far, so a later run eases into an earlier one.
+export function gradeTrail(line, width, map = terrain.h, held) {
   const y = trailProfile(line, map), half = width / 2;
   let moved = 0;
   alongLine(line, half + 20, (k, d, s) => {
     const i = Math.min(s | 0, y.length - 2), target = lerp(y[i], y[i + 1], s - i);
-    const to = lerp(map[k], target, (1 - smooth(half, half + 20, d)) * 0.88);
+    const mine = grip(d, half + 20, s, line), part = held ? share(mine, held[k]) : 1;
+    if (held) held[k] = Math.max(held[k], mine);
+    const to = lerp(map[k], target, (1 - smooth(half, half + 20, d)) * 0.88 * part);
     moved += Math.abs(to - map[k]) * CELL * CELL;
     map[k] = to;
   });

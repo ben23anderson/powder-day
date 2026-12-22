@@ -2,7 +2,7 @@
 import * as T from '../vendor/three.js';
 import { bumpSize } from './runs.js';
 import { cameraControls } from './camera.js';
-import { terrain, land, SIZE, N, CELL, HALF, FAR_CELL, heightAt, gradeAt, shape, noise, rng, clamp, lerp, smooth } from './terrain.js';
+import { terrain, land, SIZE, N, CELL, HALF, FAR_CELL, heightAt, gradeAt, shape, noise, rng, clamp, lerp, smooth, grip, share } from './terrain.js';
 
 const V = N + 1;
 const MAP = 1200;                    // surface texture, 2 m per pixel
@@ -181,11 +181,11 @@ function snowMaterial(surface) {
           float tr=vAux.y*smoothstep(.35,.6,fbm(vW.xz*.03))*(1.-gRock);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.075,.13,.13)*(.8+n2*.5),tr*.92);
         #endif
-        float cat=step(.95,gRun)*step(gRun,1.1),bump=clamp(gRun-1.2,0.,1.3);
+        float cat=smoothstep(.88,.98,gRun)*step(gRun,1.1),worn=1.-smoothstep(.8,.87,gRun)*step(gRun,1.1),bump=clamp(gRun-1.2,0.,1.3);
         float pass_=sin(gSide*1.047)*.5+.5;
-        vec3 piste=vec3(.97,.98,.99)*(.93+.07*smoothstep(.35,.65,pass_));
+        vec3 piste=vec3(.97,.98,.99)*(.93+.07*mix(.5,smoothstep(.35,.65,pass_),cat));
         piste*=1.-cat*.10*smoothstep(260.,40.,far)*(sin(gSide*7.)*.5+.5);
-        piste*=1.-(1.-cat)*.13*smoothstep(.45,.75,fbm(vW.xz*.16));
+        piste*=1.-worn*.13*smoothstep(.45,.75,fbm(vW.xz*.16));
         piste*=1.-bump*.24*smoothstep(700.,200.,far)*(.5-.5*sin(vW.x*.9)*sin(vW.z*.9));
         diffuseColor.rgb=mix(diffuseColor.rgb,piste,run);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.61,.62)*(.8+.4*n2),smoothstep(.15,.6,gPlaza+(n2-.5)*.3)*.8);
@@ -276,6 +276,7 @@ export function refreshGround() {
 }
 
 // Paint what lies on the ground. Channels: run (1 groomed, 0.8 not, 1.2 to 2.5 for moguls by size), metres across the run, village paving, asphalt.
+const UNSEEN = 1e9;
 export function paintSurface(trails, plazas, roads, paths) {
   const { data, tex } = view.surface, px = SIZE / MAP, half = T.DataUtils.toHalfFloat;
   data.fill(0);
@@ -284,7 +285,7 @@ export function paintSurface(trails, plazas, roads, paths) {
     let west = 1e9, north = 1e9, east = -1e9, south = -1e9;
     for (const [x, z] of line) { west = Math.min(west, x); east = Math.max(east, x); north = Math.min(north, z); south = Math.max(south, z); }
     const cell = (v) => clamp(((v + HALF) / px) | 0, 0, MAP - 1), a = cell(west - reach), b = cell(east + reach) + 1;
-    for (let j = cell(north - reach); j <= cell(south + reach); j++) dist.fill(1e9, j * MAP + a, j * MAP + b);
+    for (let j = cell(north - reach); j <= cell(south + reach); j++) dist.fill(UNSEEN, j * MAP + a, j * MAP + b);
     for (let s = 0; s < line.length - 1; s++) {
       const [ax, az] = line[s], [bx, bz] = line[s + 1], dx = bx - ax, dz = bz - az, ll = dx * dx + dz * dz || 1, l = Math.sqrt(ll);
       const i0 = Math.max(0, ((Math.min(ax, bx) - reach + HALF) / px) | 0), i1 = Math.min(MAP - 1, ((Math.max(ax, bx) + reach + HALF) / px) | 0);
@@ -293,15 +294,28 @@ export function paintSurface(trails, plazas, roads, paths) {
         const x = (i + 0.5) * px - HALF, z = (j + 0.5) * px - HALF, t = clamp(((x - ax) * dx + (z - az) * dz) / ll, 0, 1);
         const ox = x - ax - dx * t, oz = z - az - dz * t, d = Math.sqrt(ox * ox + oz * oz), k = j * MAP + i;
         if (d > reach || d >= dist[k]) continue;
+        const first = dist[k] === UNSEEN;
         dist[k] = d;
-        fn(k * 4, d, ((x - ax) * dz - (z - az) * dx) / l);
+        fn(k * 4, d, ((x - ax) * dz - (z - az) * dx) / l, s + t, first);
       }
     }
   };
-  for (const t of trails) { const top = t.style === 'mogul' ? 1.2 + bumpSize(t) : t.smooth ? 1 : 0.8; strip(t.line, t.width / 2 + 3, (k, d, side) => {
-    data[k] = half(top * (1 - smooth(t.width / 2 - 1, t.width / 2 + 3, d)) + (d < t.width / 2 - 2 ? 0.001 : 0));
-    data[k + 1] = half(side);
-  }); }
+  // For each spot: the firmest grip on it, the kind of snow, how much is run, and how close it is to a join.
+  const [held, kind, cover, fade, sides, along] = view.joins ||= Array.from({ length: 6 }, () => new Float32Array(MAP * MAP));
+  for (const a of [held, kind, cover, fade]) a.fill(0);
+  for (const t of trails) {
+    const top = t.style === 'mogul' ? 1.2 + bumpSize(t) : t.smooth ? 1 : 0.8, reach = t.width / 2 + 3, spots = [];
+    strip(t.line, reach, (k, d, side, s, first) => { if (first) spots.push(k / 4); sides[k / 4] = side; along[k / 4] = s; });
+    // Where runs meet, the snow changes from one to the other gradually, and the cat tracks fade out along the join.
+    for (const c of spots) {
+      const mine = grip(dist[c], reach, along[c], t.line), part = share(mine, held[c]);
+      kind[c] = lerp(kind[c], top, part); cover[c] = Math.max(cover[c], 1 - smooth(reach - 4, reach, dist[c]));
+      if (part > 0.5) data[c * 4 + 1] = half(sides[c]);
+      held[c] = Math.max(held[c], mine);
+      fade[c] = Math.max(4 * part * (1 - part), fade[c] * (1 - part));
+      data[c * 4] = half((kind[c] - (kind[c] > 0.9 && kind[c] < 1.1 ? 0.12 * fade[c] : 0)) * cover[c]);
+    }
+  }
   for (const r of roads) strip(r.line, r.width / 2 + 2, (k, d) => { data[k + 3] = Math.max(data[k + 3], half(1 - smooth(r.width / 2 - 1, r.width / 2 + 2, d))); });
   // Paths share the paving channel, at up to 2, so they still show where they cross the plaza.
   const lane = (p) => strip(p.line, p.width / 2 + 2, (k, d) => { data[k + 2] = Math.max(data[k + 2], half(2 * (1 - smooth(p.width / 2 - 1, p.width / 2 + 2, d)))); });

@@ -19,7 +19,7 @@ import { setupSound, hear, mute as muteSound, thump } from './sound.js';
 import { openHelp, resetFeel, setupHelp } from './help.js';
 import { setupMenu, listenMenu, menuActs, openMenu, drawMenu, inMenu, pickBase, store } from './menu.js';
 import { saves, newId, readSave, setThumb } from './saves.js';
-import { standsFor, showRun, setPlan, bookedOn, answer, SEASON, book, unbook, endSeason, held } from './events.js';
+import { EVENTS, setHost, standsFor, showRun, setPlan, bookedOn, answer, SEASON, book, unbook, endSeason, held } from './events.js';
 import { CAT, catCount, groomPlan, nightOn, closing, dayCats, freshRuns, catFor, groomNow, dayMinutes } from './ops.js';
 
 const TRAIL_NAMES = ['Cornice', 'Backlight', 'Cold Smoke', 'Tumbleweed', 'Ptarmigan', 'Second Cup', 'Lost Glove', 'Moose Drool', 'Afterglow', 'Switchback', 'Ghost Pine', 'Last Call'];
@@ -707,6 +707,13 @@ const act = {
   north() { view.controls.orbit(-view.controls.heading(), 0); },
   nearer(v) { goal.on = false; view.controls.zoom(+v); },
   event(v) { ui.event = ui.event === v ? null : v; drawPanel(); drawGuide(); },
+  hosting(v) { ui.hosting = ui.hosting === v ? null : v; drawPanel(); },
+  host(v, k) {
+    const [key, part] = v.split(':'), t = state.trails[k];
+    setHost(key, +part, t); ui.hosting = null;
+    save(); drawPanel();
+    toast(`${EVENTS[key].name} will be on ${t.name}.`);
+  },
   book(v, k) { if (state.night) return toast('Wait for morning to book.'); book(k, +v); save(); drawTop(); drawPanel(); toast('It’s booked. Have everything ready by the morning.'); },
   unbook(v) { unbook(v); save(); drawTop(); drawPanel(); },
   mute() { toast(muteSound() ? 'Sound off. Press U to turn it on.' : 'Sound on.'); },

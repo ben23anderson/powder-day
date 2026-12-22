@@ -1,7 +1,7 @@
 // Screens for the season: calendar and events, stars and trophies, tomorrow's decision, the winter recap and the first steps.
 import { state, openTrails } from './resort.js';
 import { $, ui, money } from './ui.js';
-import { wishes, liftsTo, SEASON, EVENTS, PERKS, freeDays, bookedOn, ready, live, medal, purseOf, planChoices, planFor, kindOn, openCall, perkChoices, stars, starParts, troubleText } from './events.js';
+import { runsFor, hostRun, picked, wishes, liftsTo, SEASON, EVENTS, PERKS, freeDays, bookedOn, ready, live, medal, purseOf, planChoices, planFor, kindOn, openCall, perkChoices, stars, starParts, troubleText } from './events.js';
 import { STAGES } from './data.js';
 import { wornTomorrow, hirePrice } from './economy.js';
 
@@ -17,15 +17,24 @@ function calendarHtml() {
   }).join('')}</div>`;
 }
 /** @private What an event asks for, ticked off. */
-const needsHtml = (list) => `<ul class="needs">${list.map((n) => `<li class="${n.done ? 'yes' : ''}">${n.name}${n.done || (n.need === 1 && !n.have) ? '' : `<small>You have ${n.have.toLocaleString('en-US')}${n.unit}</small>`}</li>`).join('')}</ul>`;
+const needsHtml = (list, run) => `<ul class="needs">${list.map((n) => `<li class="${n.done ? 'yes' : ''}">${n.name}${(n.done && !run) || n.need === 1 || (n.need < 10 && n.done) ? '' : `<small>${run ? 'This run has' : 'You have'} ${n.have.toLocaleString('en-US')}${n.unit}</small>`}</li>`).join('')}</ul>`;
 
+/** @private What a run is missing, in a few words. */
+const short = (r) => (r.ok ? `Meets everything${r.asks.some((n) => n.unit === ' ft') ? `: ${r.asks.filter((n) => n.unit === ' ft').map((n) => `${n.have.toLocaleString('en-US')} ft ${n.name.endsWith('long') ? 'long' : 'of vertical'}`).join(', ')}` : r.asks[0].need > 1 ? `: scores ${r.asks[0].have}` : ''}` : `Missing: ${r.asks.filter((n) => !n.done).map((n) => `${n.name[0].toLowerCase()}${n.name.slice(1)}${n.need > 1 && n.have ? ` (has ${n.have.toLocaleString('en-US')})` : ''}`).join(', ')}`);
+/** @private Where an event is held: the run, what it must have, and the others you could use instead. */
+function runHtml(k, i) {
+  const q = EVENTS[k].runs[i], all = runsFor(k, i), now = hostRun(k, i), at = all.find((r) => r.t === now), others = all.filter((r) => r !== at), id = `${k}:${i}`, open = ui.hosting === id, on = state.event?.b.key === k && !state.event.over;
+  if (!at) return '<h4>Where it’s held</h4><p>Cut a run first.</p>';
+  return `<h4>${q.as || 'Where it’s held'}</h4><div class="venue"><span><b>${now.name}</b><small>${picked(k, i) ? 'Your pick' : 'Best fit so far'}</small></span><button data-do="look" data-v="${state.trails.indexOf(now)}" data-k="trails">Show me</button></div>${needsHtml(at.asks, true)}
+    ${on ? '<p>The event is on, so the run is set for today.</p>' : others.length ? `<button class="wide quiet" data-do="hosting" data-v="${id}" aria-expanded="${open}">${open ? 'Keep this run' : 'Choose another run'}</button>${open ? `<div class="picks">${others.map((r) => `<button data-do="host" data-v="${id}" data-k="${state.trails.indexOf(r.t)}">${r.t.name}<small class="${r.ok ? 'good' : ''}">${short(r)}</small></button>`).join('')}</div>` : ''}` : ''}`;
+}
 /** @private */
 function eventHtml(k) {
   const e = EVENTS[k], shut = e.stage > state.stage, b = state.season.booked.filter((q) => q.key === k).pop(), ok = ready(k), days = shut ? [] : freeDays(k), open = ui.event === k;
   const won = state.trophies.filter((t) => t.key === k).sort((p, q) => q.score - p.score)[0], waiting = b && state.season.day < b.day;
   const note = shut ? `At ${STAGES[e.stage].name.toLowerCase()}` : b ? (b.off ? 'Called off' : waiting ? `Booked for ${weekday(b.day, true)}` : state.season.day < b.day + e.days ? 'On now' : days.length ? 'Try again for Silver' : 'Done this winter') : ok ? (days.length ? 'Ready to book' : 'No free days left this winter') : `${e.needs().filter((n) => n.done).length} of ${e.needs().length} ready`;
   return `<div class="event ${e.title ? 'title' : ''} ${open ? 'open' : ''}"><button class="go" data-do="event" data-v="${k}" aria-expanded="${open}"><span>${e.name}${won ? ` <em>${medal(won.score)}</em>` : ''}</span><small class="${ok && !shut && !b ? 'good' : ''}">${note}</small></button>
-    ${open ? `<p>${e.note} ${e.days > 1 ? `${e.days} days. ` : ''}Costs ${money(e.cost)} to host. Sponsors pay up to ${money(Math.round(purseOf(k) * 1.1))} for a great show, and it brings bigger crowds.${e.venue(0) && e.kind !== 'torch' ? ` ${e.venue(0).name} closes to guests while it’s on.` : ''}</p>${needsHtml(e.needs())}${e.fans ? `<p>It scores better with these. Not required.${e.lift ? ' Reserve the lift once a day is booked.' : ''}</p>${needsHtml(wishes(k))}` : ''}
+    ${open ? `<p>${e.note} ${e.days > 1 ? `${e.days} days. ` : ''}Costs ${money(e.cost)} to host. Sponsors pay up to ${money(Math.round(purseOf(k) * 1.1))} for a great show, and it brings bigger crowds.${e.venue(0) && e.kind !== 'torch' ? ` ${e.venue(0).name} closes to guests while it’s on.` : ''}</p>${(e.runs || []).map((_, i) => runHtml(k, i)).join('')}${e.resort ? `<h4>What the resort needs</h4>${needsHtml(e.resort())}` : ''}${e.fans ? `<p>It scores better with these. Not required.${e.lift ? ' Reserve the lift once a day is booked.' : ''}</p>${needsHtml(wishes(k))}` : ''}
     ${!shut && ok && days.length ? `<p>${state.cash < e.cost ? 'You can’t afford it yet.' : 'Pick a day:'}</p><div class="acts">${days.map((d) => `<button data-do="book" data-v="${d}" data-k="${k}" ${state.cash < e.cost ? 'disabled' : ''}>${weekday(d)}</button>`).join('')}</div>` : ''}
     ${waiting && !ok ? '<p class="bad">Not ready. If it still isn’t on the morning, the event is called off and you lose half the cost.</p>' : ''}
     ${waiting ? `<div class="acts"><button class="danger" data-do="unbook" data-v="${k}">Cancel it, +${money(e.cost)}</button></div>` : ''}` : ''}</div>`;
@@ -75,7 +84,7 @@ export function tomorrowHtml() {
       <h3>Pick a bonus to keep for good</h3><div class="picks">${perkChoices().map((k) => `<button data-do="perk" data-v="${k}" class="${ui.perk === k ? 'on' : ''}" aria-pressed="${ui.perk === k}">${PERKS[k].name}<small>${PERKS[k].note}</small></button>`).join('')}</div>`;
   }
   const b = bookedOn(state.season.day + 1), q = state.trouble && troubleText(), sky = { clear: 'Clear', cloud: 'Cloudy', snow: 'Snow' }[state.tomorrow];
-  return `<h3>Tomorrow, ${weekday(state.season.day + 1, true)}</h3><p>${sky} in the forecast.${b && !b.off ? ` ${EVENTS[b.key].name} day.${ready(b.key) ? ' Everything is ready.' : ''}` : ''}</p>${b && !b.off && !ready(b.key) ? `<p class="bad">Not ready yet. Still missing: ${EVENTS[b.key].needs().filter((n) => !n.done).map((n) => n.name.toLowerCase()).join(', ')}.${wornTomorrow().length ? ' Hiring a snowcat below may fix it.' : ''} If it isn’t fixed by morning, the event is called off and you lose half the cost.</p>` : ''}
+  return `<h3>Tomorrow, ${weekday(state.season.day + 1, true)}</h3><p>${sky} in the forecast.${b && !b.off ? ` ${EVENTS[b.key].name} day${EVENTS[b.key].runs ? ` on ${EVENTS[b.key].venue(state.season.day + 1 - b.day)?.name}` : ''}.${ready(b.key) ? ' Everything is ready.' : ''}` : ''}</p>${b && !b.off && !ready(b.key) ? `<p class="bad">Not ready yet. Still missing: ${EVENTS[b.key].needs().filter((n) => !n.done).map((n) => n.name.toLowerCase()).join(', ')}.${wornTomorrow().length ? ' Hiring a snowcat below may fix it.' : ''} If it isn’t fixed by morning, the event is called off and you lose half the cost.</p>` : ''}
     ${b && !b.off && ready(b.key) ? planHtml(b) : ''}${wornHtml()}
     ${q ? `<div class="trouble"><b>${q.title}</b><p>${q.text}</p><div class="picks">${q.picks.map(([k, n]) => `<button data-do="settle" data-v="${k}" class="${state.trouble.choice === k ? 'on' : ''}" aria-pressed="${state.trouble.choice === k}">${n}</button>`).join('')}</div></div>` : ''}`;
 }

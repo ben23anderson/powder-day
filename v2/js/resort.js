@@ -26,7 +26,7 @@ export function pack() {
   // Part of a day is kept too, so leaving at lunch or at closing loses nothing.
   const day = { hour: state.hour, arrived: state.arrived, nightGuests: state.nightGuests, today: state.today, sold: state.sold, closed: state.night, up: !!state.stageUp, here: crowd.list.length, over: !!state.event?.over, last: state.last && { ...state.last, notes: [] } };
   return { ...bare(state, PLAIN), day, date: state.date.toISOString(), trees: [...state.trees].map((v, i) => (v ? [i, v] : 0)).filter(Boolean),
-    lifts: state.lifts.map((l) => bare(l, ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open', 'wear', 'hold', 'slowed', 'event'])), trails: state.trails.map((t) => bare(t, ['name', 'width', 'groom', 'smooth', 'lit', 'open', 'pts', 'passes', 'feats', 'style'])), buildings: state.buildings.map((b) => bare(b, ['type', 'x', 'z', 'rot', 'id', 'nopath', 'cats', 'level', 'style'])), kept: state.kept, gone: state.gone, paths: state.paths.map((p) => ({ line: p.line.map((q) => q.map(Math.round)) })) };
+    lifts: state.lifts.map((l) => bare(l, ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open', 'wear', 'hold', 'slowed', 'event'])), trails: state.trails.map((t) => bare(t, ['name', 'width', 'groom', 'smooth', 'lit', 'open', 'pts', 'passes', 'feats', 'style', 'hosts'])), buildings: state.buildings.map((b) => bare(b, ['type', 'x', 'z', 'rot', 'id', 'nopath', 'cats', 'level', 'style'])), kept: state.kept, gone: state.gone, paths: state.paths.map((p) => ({ line: p.line.map((q) => q.map(Math.round)) })) };
 }
 // Only a resort that is being played has a slot, so the one behind the menu is never written.
 export function save() {
@@ -79,7 +79,8 @@ export function rebuild() {
   for (const b of state.buildings) { const p = { x: b.x, z: b.z, r: BUILDINGS[b.type].r }; gradePad(p); }
   for (const c of chalets()) gradePad({ x: c[0], z: c[1], r: 9 });
   for (const l of state.lifts) { const r = LIFTS[l.type].surface ? 8 : 16; gradePad({ x: l.x0, z: l.z0, r }); gradePad({ x: l.x1, z: l.z1, r }); }
-  for (const t of state.trails) { t.line = curve(t.pts); gradeTrail(t.line, t.width); }
+  const held = new Float32Array(terrain.h.length);
+  for (const t of state.trails) { t.line = curve(t.pts); gradeTrail(t.line, t.width, terrain.h, held); }
   shade();
   for (const b of state.buildings) b.y = heightAt(b.x, b.z);
   state.lifts.forEach(layLift);

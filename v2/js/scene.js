@@ -295,7 +295,7 @@ export function paintSurface(trails, plazas, roads, paths) {
     }
   };
   for (const t of trails) strip(t.line, t.width / 2 + 3, (k, d, side) => {
-    data[k] = half((t.groom ? 1 : 0.8) * (1 - smooth(t.width / 2 - 1, t.width / 2 + 3, d)) + (d < t.width / 2 - 2 ? 0.001 : 0));
+    data[k] = half((t.smooth ? 1 : 0.8) * (1 - smooth(t.width / 2 - 1, t.width / 2 + 3, d)) + (d < t.width / 2 - 2 ? 0.001 : 0));
     data[k + 1] = half(side);
   });
   for (const r of roads) strip(r.line, r.width / 2 + 2, (k, d) => { data[k + 3] = Math.max(data[k + 3], half(1 - smooth(r.width / 2 - 1, r.width / 2 + 2, d))); });

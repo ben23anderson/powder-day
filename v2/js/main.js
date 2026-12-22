@@ -2,16 +2,18 @@
 import * as T from '../vendor/three.js';
 import { terrain, generate, heightAt, curve, clamp, lerp } from './terrain.js';
 import { view, setupScene, buildGround, updateSky, pickGround } from './scene.js';
-import { skierMesh, skiMesh, catModel, buildingModel, windows } from './models.js';
+import { skierMesh, skiMesh, catModel, windows, glow } from './models.js';
+import { buildingModel, STYLES } from './buildings.js';
 import { state, loadResort, loadSaved, saved, save, rebuild, openTrails } from './resort.js';
 import { ribbon, ring, wipe } from './draw.js';
-import { past, setupEdit, forget, change, undo, redo, liftPrice, trailPrice, siteProblem, liftProblem, trailFacts, trailRibbon, snapTop, makeGrips, placeGrips, sketchGrip, cancelDrag, dragging, removeBend, keepPath, begin, commit, strokeStart, strokeAt, strokeEnd } from './edit.js';
+import { past, setupEdit, forget, change, undo, redo, liftPrice, trailPrice, lightPrice, siteProblem, liftProblem, trailFacts, trailRibbon, snapTop, makeGrips, placeGrips, sketchGrip, cancelDrag, dragging, removeBend, keepPath, begin, commit, strokeStart, strokeAt, strokeEnd } from './edit.js';
 import { FEATS, newFeat, drawPark, featSpot, span, studyPark } from './park.js';
 import { crowd, stepCrowd, drawCrowd, sendRider, onHill, FIG } from './skiers.js';
 import { openDay, stepEconomy, closeDay, nextMorning, priceMood, fairPrice, fairTram, ridePrice, tramPrice } from './economy.js';
-import { LIFTS, BUILDINGS, LEVELS, RESORTS, STAGES, PLAZA } from './data.js';
+import { LIFTS, BUILDINGS, spec, specOf, LEVELS, RESORTS, STAGES, PLAZA } from './data.js';
 import { $, ui, money, drawTop, drawSpeed, drawPanel, drawDock, drawTray, drawParkFigures, drawLegend, drawReport, lineText, priceNote, tramNote, toast } from './ui.js';
-import { paintLens, conditionName } from './lenses.js';
+import { paintLens, conditionName, patrolledText } from './lenses.js';
+import { CAT, catCount, groomPlan, nightOn, closing } from './ops.js';
 
 const TRAIL_NAMES = ['Cornice', 'Backlight', 'Cold Smoke', 'Tumbleweed', 'Ptarmigan', 'Second Cup', 'Lost Glove', 'Moose Drool', 'Afterglow', 'Switchback', 'Ghost Pine', 'Last Call'];
 const LIFT_NAMES = ['Ridgeline', 'Alpenglow', 'Bluebird', 'North Star', 'Cascade', 'Lookout'];
@@ -28,13 +30,14 @@ function frame() {
     // Fast speeds take several small steps, so skiers never jump past a turn.
     const total = dt * ui.speed, steps = Math.ceil(total / 0.09);
     for (let i = 0; i < steps; i++) { stepEconomy(total / steps); stepCrowd(total / steps, priceMood()); }
-    if (state.hour >= 18.2) evening();
+    if (state.hour >= closing()) evening();
   } else driveCats(dt);
   const cloud = lerp(view.cloud ?? 0, { clear: 0.12, cloud: 0.75, snow: 0.95 }[state.weather], 1 - Math.exp(-dt * 0.8));
   view.cloud = cloud;
   const night = updateSky(state.hour, cloud, state.weather === 'snow', clock, dt);
   windowPower = night * 2.4 + 0.02;
   windows.emissiveIntensity = windowPower;
+  glow.opacity = night * 0.36 * (nightOn() && !state.night ? 1 : 0.25);
   drawCrowd(skiers, skis, ui.lens === 'mood');
   view.cars.count = Math.round(view.cars.userData.bays * clamp(onHill() / Math.max(1, view.cars.userData.bays * 7), 0, 1));
   moveCamera(dt);
@@ -58,14 +61,14 @@ const busy = () => $('panel').matches(':active') || $('page').contains(document.
 /** @private */
 function evening() { closeDay(); document.body.classList.add('night'); setTool('look'); drawTop(); drawReport(); startCats(); }
 
-/** @private Snowcats work the groomed runs all night. */
+/** @private Each shed's snowcats work the runs they were given, all night. */
 function startCats() {
-  const runs = openTrails().filter((t) => t.groom);
-  cats = runs.slice(0, 7).map((t, i) => { const m = catModel(); view.scene.add(m); return { m, t, at: (i * 0.37 % 1) * (t.line.length - 2), way: i % 2 ? 1 : -1, off: (i % 3 - 1) * t.width * 0.25 }; });
+  const runs = openTrails().filter((t) => t.smooth);
+  cats = runs.slice(0, Math.min(12, catCount())).map((t, i) => { const m = catModel(); view.scene.add(m); return { m, t, at: (i * 0.37 % 1) * (t.line.length - 2), way: i % 2 ? 1 : -1, off: (i % 3 - 1) * t.width * 0.25 }; });
 }
 /** @private */
 function driveCats(dt) {
-  state.hour = Math.min(20, state.hour + dt * 0.15);
+  state.hour = Math.min(Math.max(state.hour, 20), state.hour + dt * 0.15);
   for (const c of cats) {
     c.at += c.way * dt * 1.5;
     if (c.at <= 0 || c.at >= c.t.line.length - 2) { c.way *= -1; c.off = -c.off; c.at = clamp(c.at, 0, c.t.line.length - 2.01); }
@@ -116,7 +119,7 @@ function makeLabels() {
     { text: `Granite Peak, ${Math.round(heightAt(top[0], top[1]) * 3.281 + 7200).toLocaleString('en-US')} ft`, cls: 'peak', spots: [top], up: 34 },
     ...state.lifts.map((l) => ({ text: l.name, cls: 'lift', kind: 'lifts', item: l, spots: [0.6, 0.42, 0.78, 0.25, 0.95].map((t) => along(l, t)), up: 26 })),
     ...state.trails.map((t) => ({ text: t.name, cls: '', kind: 'trails', item: t, spots: [0.45, 0.3, 0.62, 0.78, 0.15].map((f) => t.line[(t.line.length * f) | 0]), up: 10 })),
-    ...state.buildings.map((b) => ({ text: BUILDINGS[b.type].name, cls: 'place', kind: 'buildings', item: b, spots: [[b.x, b.z]], up: b.type === 'parking' ? 8 : b.type === 'hotel' ? 34 : 22 }))
+    ...state.buildings.map((b) => ({ text: specOf(b).name, cls: 'place', kind: 'buildings', item: b, spots: [[b.x, b.z]], up: b.type === 'parking' ? 8 : b.type === 'hotel' ? 34 : 22 }))
   ].filter((q) => ui.labels === 'all' || (ui.labels === 'lifts' && (q.cls === 'lift' || q.cls === 'peak')));
   $('labels').replaceChildren(...list.map((q) => {
     const d = document.createElement('div');
@@ -141,6 +144,7 @@ function labelNumbers() {
     if (q.kind === 'trails' && ui.lens === 'traffic') t = `${q.item.count * FIG} people`;
     if (riders.has(q.item)) t = `${Math.round(riders.get(q.item)[0] / riders.get(q.item)[1])}%`;
     if (q.kind === 'trails' && ui.lens === 'snow') t = conditionName(q.item);
+    if (q.kind === 'trails' && ui.lens === 'patrol') t = `${patrolledText(q.item)}${q.item.hurt ? `, ${q.item.hurt} hurt` : ''}`;
     if (q.note.textContent !== t) { q.note.textContent = t; }
     q.w = q.el.offsetWidth;
   }
@@ -181,6 +185,7 @@ function drawRibbons() {
   if (p?.kind === 'paths') view.ribbons.add(ribbon(p.item.line, p.item.width, () => mark));
   if (p?.kind === 'lifts') view.ribbons.add(ribbon(curve([[p.item.x0, p.item.z0], [p.item.x1, p.item.z1]]), 9, () => mark));
   if (p?.kind === 'buildings' && ui.tool === 'look') view.ribbons.add(ribbon(ring(p.item, BUILDINGS[p.item.type].r), 3, () => mark));
+  if (p?.kind === 'buildings' && specOf(p.item).reach) view.ribbons.add(ribbon(ring(p.item, specOf(p.item).reach), 5, () => mark));
   if (ui.park && ui.feat == null) view.ribbons.add(ribbon(ui.park.line, 1.5, () => mark));
   if (ui.lens === 'map') for (const t of state.trails) view.ribbons.add(ribbon(t.line, 9, () => (t.open && !t.dead ? LEVELS[t.level].color : '#d93f12')));
   view.scene.add(view.ribbons);
@@ -194,6 +199,7 @@ function setTool(tool) {
   if (tool !== 'look') ui.pick = null;
   if (tool !== 'park') ui.park = null;
   ui.kind = { lift: 'double', trail: 36, building: 'lodge', trees: 'plant' }[tool];
+  ui.group = 'base'; ui.styles = false;
   // One finger paints with the tree brush, so moving the view takes two.
   view.controls.touches.ONE = tool === 'trees' ? null : T.TOUCH.PAN; view.controls.mouseButtons.LEFT = tool === 'trees' ? null : T.MOUSE.PAN;
   sketch.pts = []; sketch.hover = null; sketch.rot = 0;
@@ -250,10 +256,10 @@ function reshape() {
 function plan() {
   const pts = sketch.pts, all = sketch.hover ? [...pts, sketch.hover] : pts, poor = (cost) => (cost > state.cash ? ' You can’t afford it yet.' : '');
   if (siting()) {
-    const d = BUILDINGS[ui.kind], p = pts[0];
+    const d = spec(ui.kind, 1), p = pts[0];
     if (!p) return { text: 'Tap the ground to place it. The site is graded level for you.' };
     const why = siteProblem(ui.kind, p.x, p.z) || (d.cost > state.cash ? `It costs ${money(d.cost)}, more than you have.` : '');
-    return { cost: d.cost, bad: !!why, ok: `Build for ${money(d.cost)}`, text: why || 'Drag it, or tap a new spot. You can move it for free later.' };
+    return { cost: d.cost, bad: !!why, ok: `Build for ${money(d.cost)}`, text: why || 'Drag it, or tap a new spot. You can move it for free and upgrade it later.' };
   }
   if (ui.tool === 'lift') {
     if (!all.length) return { text: 'Tap where the lift loads, then where it unloads.' };
@@ -277,13 +283,14 @@ function drawSketch() {
   const tip = { ...plan(), placing: !siting() && sketch.pts.length > 0 }, all = sketch.hover ? [...sketch.pts, sketch.hover] : sketch.pts;
   sketch.tip = tip;
   if (siting() && sketch.pts.length) {
-    const p = sketch.pts[0], m = buildingModel(ui.kind);
+    const p = sketch.pts[0], m = buildingModel(ui.kind, 1, state.style);
     m.position.set(p.x, heightAt(p.x, p.z), p.z); m.rotation.y = sketch.rot;
     const el = document.createElement('div');
-    el.className = `place ${tip.bad ? 'no' : 'yes'}`; el.textContent = BUILDINGS[ui.kind].name;
+    el.className = `place ${tip.bad ? 'no' : 'yes'}`; el.textContent = spec(ui.kind, 1).name;
     $('labels').append(el);
     sketch.tag = { el, at: 0, w: el.offsetWidth, spots: [new T.Vector3(p.x, heightAt(p.x, p.z) + 24, p.z)] };
     sketch.group.add(m, ribbon(ring(p, BUILDINGS[ui.kind].r), 3, () => (tip.bad ? '#d93f12' : '#1f8a4c')));
+    if (spec(ui.kind, 1).reach) sketch.group.add(ribbon(ring(p, spec(ui.kind, 1).reach), 5, () => '#ff7a45'));
   } else if (all.length > 1) {
     sketch.group.add(ui.tool === 'lift' ? ribbon(curve(all.slice(0, 2).map((p) => [p.x, p.z])), 5, () => '#123f36') : trailRibbon(sketch.facts, ui.kind));
   }
@@ -296,16 +303,16 @@ function confirmBuild() {
   const p = sketch.pts, tip = plan();
   if (tip.bad || !tip.ok) return;
   const kind = { building: 'buildings', lift: 'lifts', trail: 'trails' }[ui.tool], names = { lift: LIFT_NAMES, trail: TRAIL_NAMES }[ui.tool];
-  const what = names ? names.find((n) => !state[kind].some((q) => q.name === n)) || `${names[0]} ${state[kind].length}` : BUILDINGS[ui.kind].name;
+  const what = names ? names.find((n) => !state[kind].some((q) => q.name === n)) || `${names[0]} ${state[kind].length}` : spec(ui.kind, 1).name;
   let made;
-  if (ui.tool === 'building') made = { type: ui.kind, x: p[0].x, z: p[0].z, rot: sketch.rot };
+  if (ui.tool === 'building') made = { type: ui.kind, level: 1, style: state.style, x: p[0].x, z: p[0].z, rot: sketch.rot };
   else if (ui.tool === 'lift') {
     const [a, b] = p, up = heightAt(a.x, a.z) < heightAt(b.x, b.z), lo = up ? a : b, hi = up ? b : a;
     made = { name: what, type: ui.kind, x0: lo.x, z0: lo.z, x1: hi.x, z1: hi.z, open: true };
-  } else made = { name: what, width: ui.kind, groom: true, open: true, pts: p.map((q) => [q.x, q.z]) };
+  } else made = { name: what, width: ui.kind, groom: true, smooth: true, open: true, pts: p.map((q) => [q.x, q.z]) };
   change(`build ${what}`, () => state[kind].push(made));
   setTool('look'); pick(kind, made);
-  toast(`${what} is open.`);
+  toast(made.type === 'shed' ? 'The shed is ready. Now buy it a snowcat.' : `${what} is open.`);
 }
 
 /** @private What a tap landed on: a label, then a building, a lift, a run. Reach is generous for thumbs. */
@@ -455,7 +462,7 @@ const act = {
     const s = ui.pick.item, doors = state.buildings.filter((b) => s.ends.includes(b.id) && !state.paths.some((q) => q !== s && q.ends.includes(b.id)));
     ui.pick = null;
     change('remove a path', () => { if (s.kept) state.kept.splice(state.kept.indexOf(s.kept), 1); state.gone.push({ line: s.line }); for (const b of doors) b.nopath = true; });
-    toast(doors.length ? `The path is gone. The ${BUILDINGS[doors[0].type].name.toLowerCase()} has no path now, so guests cross the snow.` : 'The path is gone. That strip will stay clear.');
+    toast(doors.length ? `The path is gone. The ${specOf(doors[0]).name.toLowerCase()} has no path now, so guests cross the snow.` : 'The path is gone. That strip will stay clear.');
   },
   linkDoor() {
     const b = ui.pick.item;
@@ -468,8 +475,25 @@ const act = {
     const by = v * Math.PI / 12;
     if (siting()) { sketch.rot += by; return drawSketch(); }
     const b = ui.pick.item;
-    change(`turn the ${BUILDINGS[b.type].name.toLowerCase()}`, () => { b.rot += by; });
+    change(`turn the ${specOf(b).name.toLowerCase()}`, () => { b.rot += by; });
   },
+  group(v) { ui.group = v; act.kind(Object.keys(BUILDINGS).find((k) => BUILDINGS[k].group === v)); },
+  // Raise or lower a building's level. You pay, or get back, only the difference.
+  level(v) {
+    const b = ui.pick.item, to = spec(b.type, +v), price = to.cost - specOf(b).cost;
+    if (price > Math.max(0, state.cash)) return toast(`That costs ${money(price)}, more than you have.`);
+    if ((b.cats || 0) > to.bays) return toast(`That only has room for ${to.bays} snowcats. Sell one first.`);
+    change(`change the ${specOf(b).name.toLowerCase()} to a ${to.name.toLowerCase()}`, () => { b.level = +v; });
+  },
+  styles() { ui.styles = !ui.styles; drawTray(); },
+  style(v) { const b = ui.pick.item; change(`restyle the ${specOf(b).name.toLowerCase()}`, () => { b.style = v; }); },
+  styleAll() {
+    const v = ui.pick.item.style || 'alpine';
+    state.style = v;
+    change('restyle every building', () => { for (const b of state.buildings) b.style = v; });
+    toast(`Everything is ${STYLES[v].name} now, and new buildings will match.`);
+  },
+  nextStyle() { const all = Object.keys(STYLES); state.style = all[(all.indexOf(state.style) + 1) % all.length]; drawSketch(); },
   // Change a lift's type or a trail's width. You pay, or get back, only the difference.
   upgrade(v) {
     const { kind, item } = ui.pick, lift = kind === 'lifts', price = lift ? liftPrice(v, item.x0, item.z0, item.x1, item.z1) - liftPrice(item.type, item.x0, item.z0, item.x1, item.z1) : trailPrice(item.line, +v) - trailPrice(item.line, item.width);
@@ -479,25 +503,37 @@ const act = {
     change(lift ? `change ${item.name} to a ${LIFTS[v].name.toLowerCase()}` : `change the width of ${item.name}`, () => { if (lift) item.type = v; else item.width = +v; });
   },
   remove() {
-    const { kind, item } = ui.pick, was = state.cash, name = item.name || BUILDINGS[item.type].name;
+    const { kind, item } = ui.pick, was = state.cash, name = item.name || specOf(item).name;
     change(`remove ${name}`, () => state[kind].splice(state[kind].indexOf(item), 1));
     toast(`${name} is gone. You got ${money(state.cash - was)} back.`);
   },
   pickOpen() { ui.pick.item.open = !ui.pick.item.open; drawTray(); drawRibbons(); drawPanel(); },
+  // Buy or sell a snowcat for the selected shed.
+  cat(v) {
+    const b = ui.pick.item;
+    if (+v > 0 && state.cash < CAT.cost) return toast(`A snowcat costs ${money(CAT.cost)}, more than you have.`);
+    change(+v > 0 ? 'buy a snowcat' : 'sell a snowcat', () => { b.cats = (b.cats || 0) + +v; });
+  },
+  light() {
+    const t = ui.pick.item, price = lightPrice(t.line);
+    if (!t.lit && price > state.cash) return toast(`Lights here cost ${money(price)}, more than you have.`);
+    change(t.lit ? `take the lights off ${t.name}` : `light ${t.name}`, () => { t.lit = !t.lit; });
+    toast(t.lit ? `${t.name} stays open until 9 PM.` : `${t.name} closes at dusk again. You got ${money(price)} back.`);
+  },
   pickGroom() { ui.pick.item.groom = !ui.pick.item.groom; drawTray(); drawPanel(); },
   lens(v) { ui.lens = v || null; paintLens(ui.lens); drawLegend(); drawRibbons(); labelNumbers(); drawTray(); },
   labels(v) { ui.labels = v; makeLabels(); drawTray(); },
   camera(v) { const s = view.summit; ({ front: () => flyTo(20, 120, 1500, 0.34, 0), above: () => flyTo(20, 60, 60, 26, 0), village: () => flyTo(PLAZA.x, PLAZA.z + 20, 230, 0.45, -0.4), summit: () => flyTo(s[0], s[1] + 60, 380, 0.4, 0.5) })[v](); },
   look(v, k) { const q = state[k][v]; pick(k, q); if (k === 'buildings') flyTo(q.x, q.z, 210); else if (k === 'lifts') flyTo((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2, q.len * 0.9); else { const p = q.line[(q.line.length / 2) | 0]; flyTo(p[0], p[1], 430); } },
   toggle(v, k) { state[k][v].open = !state[k][v].open; drawRibbons(); drawPanel(); },
-  groom(v) { state.trails[v].groom = !state.trails[v].groom; drawPanel(); toast(state.trails[v].groom ? 'The cats will groom it tonight.' : 'Left natural from tonight.'); },
+  groom(v) { state.trails[v].groom = !state.trails[v].groom; drawPanel(); const why = groomPlan().missed.get(state.trails[v]); toast(why || (state.trails[v].groom ? 'The snowcats will groom it tonight.' : 'Left natural from tonight.')); },
   snow() { state.snowmaking = !state.snowmaking; drawPanel(); },
   loan(v) { v = +v < 0 ? -Math.min(-v, state.debt) : +v; state.debt += v; state.cash += v; drawPanel(); drawTop(); },
   morning() {
     $('report').hidden = true; document.body.classList.remove('night');
     for (const c of cats) view.scene.remove(c.m);
     cats = [];
-    reshape(); nextMorning(); save(); drawTop(); drawPanel();
+    nextMorning(); reshape(); save(); drawTop(); drawPanel();
   },
   visit(v) { start(+v); }
 };

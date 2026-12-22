@@ -6,7 +6,8 @@ import { heightAt, curve, trailProfile, lerp } from './terrain.js';
 import { view, pickGround, plantForest } from './scene.js';
 import { state, save, steepest, rate, liftTopNear, liftsNear, onTrail } from './resort.js';
 import { sendAway } from './skiers.js';
-import { LIFTS, BUILDINGS, LEVELS } from './data.js';
+import { CAT, LIGHTS } from './ops.js';
+import { LIFTS, BUILDINGS, LEVELS, specOf } from './data.js';
 import { ribbon, ring, wipe } from './draw.js';
 import { drawPark, featPrice, featSpot, settleFeat, span } from './park.js';
 import { $, ui, money, toast, drawTray } from './ui.js';
@@ -14,15 +15,16 @@ import { $, ui, money, toast, drawTray } from './ui.js';
 // ------------------------------------------------------------ what things are worth
 export const liftPrice = (type, x0, z0, x1, z1) => LIFTS[type].cost + LIFTS[type].perM * Math.hypot(x1 - x0, z1 - z0);
 export const trailPrice = (line, width) => line.length * 6 * width;
+export const lightPrice = (line) => line.length * 6 * LIGHTS.perM;
 /** @private */
 function worth() {
   return state.lifts.reduce((n, l) => n + liftPrice(l.type, l.x0, l.z0, l.x1, l.z1), 0)
-    + state.trails.reduce((n, t) => n + trailPrice(curve(t.pts), t.width) + (t.feats || []).reduce((c, f) => c + featPrice(f), 0), 0)
-    + state.buildings.reduce((n, b) => n + BUILDINGS[b.type].cost, 0);
+    + state.trails.reduce((n, t) => n + trailPrice(curve(t.pts), t.width) + (t.lit ? lightPrice(curve(t.pts)) : 0) + (t.feats || []).reduce((c, f) => c + featPrice(f), 0), 0)
+    + state.buildings.reduce((n, b) => n + specOf(b).cost + (b.cats || 0) * CAT.cost, 0);
 }
 
 // ------------------------------------------------------------ undo
-const KEEP = { lifts: ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open'], trails: ['name', 'width', 'groom', 'open', 'pts', 'feats'], buildings: ['type', 'x', 'z', 'rot', 'id', 'nopath'], kept: ['pts', 'width', 'ends'], gone: ['line'] };
+const KEEP = { lifts: ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open'], trails: ['name', 'width', 'groom', 'lit', 'open', 'pts', 'feats'], buildings: ['type', 'x', 'z', 'rot', 'id', 'nopath', 'cats', 'level', 'style'], kept: ['pts', 'width', 'ends'], gone: ['line'] };
 export const past = { undo: [], redo: [] };
 /** @private */
 const copy = (o, fields) => structuredClone(Object.fromEntries(fields.map((f) => [f, o[f]])));
@@ -275,8 +277,8 @@ function drop() {
   if (kind === 'paths') keepPath('bend a path', d.pts, item.width);
   else if (kind === 'trails') change(`${g.kind === 'plus' ? 'bend' : 'reshape'} ${item.name}`, () => { item.pts = d.pts; });
   else if (kind === 'lifts') change(`move ${item.name}`, () => { Object.assign(item, d.ends); for (const c of d.carry) c.t.pts = c.pts; });
-  else if (g.kind === 'turn') change(`turn the ${BUILDINGS[item.type].name.toLowerCase()}`, () => { item.rot = d.rot; });
-  else change(`move the ${BUILDINGS[item.type].name.toLowerCase()}`, () => { item.x = g.x; item.z = g.z; });
+  else if (g.kind === 'turn') change(`turn the ${specOf(item).name.toLowerCase()}`, () => { item.rot = d.rot; });
+  else change(`move the ${specOf(item).name.toLowerCase()}`, () => { item.x = g.x; item.z = g.z; });
 }
 /** @private */
 function finish() { draft = null; view.still = false; ui.live = null; if (view.draft) wipe(view.draft); }

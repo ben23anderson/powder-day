@@ -1,0 +1,166 @@
+// Building shapes: every type at each of its levels, in five styles. Fronts face +z.
+import * as T from '../vendor/three.js';
+import { BUILDINGS } from './data.js';
+import { SNOW, TIMBER, DARK, STONE, PLASTER, STEEL, GLASS, solid, windows, part, box, prism } from './models.js';
+
+// `wall` replaces a building's usual colour. `pitch` is the roof's rise for its span; without one the roof is flat.
+export const STYLES = {
+  alpine: { name: 'Alpine', note: 'Timber, stone, snowy gables', swatch: '#7a4f33', pitch: 0.42, trim: DARK, roof: SNOW, over: 3 },
+  bavarian: { name: 'Bavarian', note: 'White walls, dark beams', swatch: '#f1ebdd', wall: '#f1ebdd', pitch: 0.34, trim: '#4a2f1f', roof: SNOW, over: 5 },
+  log: { name: 'Log cabin', note: 'Stacked logs, green roof', swatch: '#2f5b46', wall: '#8a5730', pitch: 0.46, trim: '#5f3a20', roof: '#2f5b46', over: 3.5 },
+  modern: { name: 'Modern', note: 'Flat roofs, walls of glass', swatch: '#3c444a', wall: '#3c444a', trim: '#22282c', roof: SNOW, over: 2.4 },
+  mining: { name: 'Mining town', note: 'Red boards, rusty steep roofs', swatch: '#93392a', wall: '#93392a', pitch: 0.6, trim: '#f0e9dc', roof: '#8d5a3c', over: 1.6 }
+};
+let look = STYLES.alpine;            // the style being built
+
+/** @private The roof over a w by d block whose walls end at y. */
+function roof(w, d, y) {
+  const k = look, o = k.over;
+  if (!k.pitch) return [box(w + o, 0.8, d + o, k.trim, 0, y - 0.1, 0), box(w + o - 0.8, 0.5, d + o - 0.8, SNOW, 0, y + 0.7, 0)];
+  const rise = d * k.pitch, deck = k.trim === DARK || k.roof === SNOW ? k.trim : k.roof;
+  return [prism(w, rise, d, k.trim, 0, y, 0), prism(w + o, rise * 1.16, d + o + 0.6, deck, 0, y - 0.75, 0), prism(w + o - 0.6, rise * 1.16, d + o, k.roof, 0, y + 0.15, 0)];
+}
+/** @private A wing: stone base, walls, roof and rows of windows, dressed in the current style. */
+function wing(o, w, d, floors, x = 0, z = 0, ry = 0, wall = TIMBER) {
+  const k = look, h = floors * 3.3 + 1.2, body = [box(w + 0.8, 1.6, d + 0.8, STONE, 0, -0.6, 0), box(w, h, d, k.wall || wall, 0, 0.6, 0), ...roof(w, d, h + 0.6)], glass = [];
+  for (let f = 0; f < floors; f++) {
+    const y = 1.7 + f * 3.3, n = Math.max(2, Math.floor(w / 4)), m = Math.max(1, Math.floor(d / 5));
+    if (!k.pitch) {
+      // Bands of glass, broken by thin posts.
+      glass.push(box(w * 0.88, 2.2, d + 0.3, GLASS, 0, y - 0.1, 0), box(w + 0.3, 2.2, d * 0.7, GLASS, 0, y - 0.1, 0));
+      for (let i = 1; i < n; i++) body.push(box(0.2, 2.2, d + 0.5, k.trim, i / n * w * 0.88 - w * 0.44, y - 0.1, 0));
+      continue;
+    }
+    for (let i = 0; i < n; i++) for (const s of [-1, 1]) {
+      const wx = (i + 0.5) / n * w - w / 2, wz = s * (d / 2 + 0.05);
+      glass.push(box(1.7, 1.7, 0.2, GLASS, wx, y, wz));
+      if (k === STYLES.bavarian) body.push(box(0.55, 1.8, 0.24, '#2f6b4a', wx - 1.2, y, wz), box(0.55, 1.8, 0.24, '#2f6b4a', wx + 1.2, y, wz));
+      if (k === STYLES.mining) body.push(box(2.3, 0.3, 0.3, k.trim, wx, y + 1.7, wz), box(2.3, 0.3, 0.3, k.trim, wx, y - 0.3, wz));
+    }
+    for (let i = 0; i < m; i++) for (const s of [-1, 1]) glass.push(box(0.2, 1.7, 1.7, GLASS, s * (w / 2 + 0.05), y, (i + 0.5) / m * d - d / 2));
+    if (f && k !== STYLES.mining) for (const s of [-1, 1]) {
+      body.push(box(w * 0.92, 0.25, 1.5, k.trim, 0, f * 3.3 + 0.7, s * (d / 2 + 0.7)));
+      if (k === STYLES.bavarian) body.push(box(w * 0.9, 0.5, 0.3, '#c23a4b', 0, f * 3.3 + 0.95, s * (d / 2 + 1.4)));   // window boxes
+    }
+    if (k === STYLES.bavarian) body.push(box(w + 0.2, 0.35, d + 0.2, k.trim, 0, f * 3.3 + 0.6 + 3.3, 0));
+  }
+  if (k === STYLES.log) for (let y = 0.9; y < h; y += 1.1) body.push(box(w + 1, 0.45, d + 0.24, '#a06d40', 0, y, 0), box(0.6, 0.45, d + 1.2, '#a06d40', -w / 2, y + 0.5, 0), box(0.6, 0.45, d + 1.2, '#a06d40', w / 2, y + 0.5, 0));
+  if (k === STYLES.mining || k === STYLES.bavarian) for (const a of [-1, 1]) for (const b of [-1, 1]) body.push(box(0.6, h, 0.6, k.trim, a * w / 2, 0.6, b * d / 2));
+  if (!k.pitch) body.push(box(w * 0.22, h - 0.2, d + 0.8, '#9a6238', -w * 0.3, 0.6, 0));   // a cedar panel
+  for (const g of body) o.body.push(g.rotateY(ry).translate(x, 0, z));
+  for (const g of glass) o.glass.push(g.rotateY(ry).translate(x, 0, z));
+}
+/** @private A glazed gable on the front of a wing that faces +z. */
+function gable(o, span, floors, z) {
+  if (look.pitch) o.glass.push(prism(0.3, span * look.pitch * 0.72, span * 0.6, GLASS, 0, floors * 3.3 + 1.6, z + 0.4, Math.PI / 2));
+}
+/** @private */
+const chimney = (o, x, z, h) => o.body.push(box(2.4, h, 2.4, STONE, x, 0, z));
+/** @private A row of parasols on a deck. */
+function terrace(o, n, x, z, gap = 5) {
+  o.body.push(box(n * gap, 0.5, 8, look.trim, x, 0.5, z));
+  for (let i = 0; i < n; i++) { const ux = x + (i - (n - 1) / 2) * gap; o.body.push(part(new T.ConeGeometry(2.1, 1.1, 8), i % 2 ? '#d8472b' : SNOW, ux, 4, z + 0.5), box(0.15, 3, 0.15, DARK, ux, 0.8, z + 0.5), box(1.6, 0.8, 1.6, TIMBER, ux, 1, z + 0.5)); }
+}
+/** @private */
+const firePit = (o, x, z) => o.body.push(box(3.4, 0.9, 3.4, STONE, x, 0, z, 0.5), part(new T.ConeGeometry(1, 2, 6), '#ff9a3d', x, 1.9, z));
+/** @private A bar on posts for skis to lean against. */
+function rail(o, x, z, long) { o.body.push(box(long, 0.35, 0.35, TIMBER, x, 2, z)); for (const s of [-0.48, 0, 0.48]) o.body.push(box(0.35, 2.2, 0.35, TIMBER, x + long * s, 0, z)); }
+
+const SIDE = Math.PI / 2, RED = '#a83c2b';
+// Each shell gets the shape so far and the building's level.
+const SHELLS = {
+  lodge(o, n) {
+    if (n === 1) { wing(o, 18, 12, 1); chimney(o, -5, -1, 12.5); return terrace(o, 2, 0, -9); }
+    if (n === 2) { wing(o, 34, 16, 2); wing(o, 14, 15, 2, 0, 5, SIDE); gable(o, 15, 2, 12); chimney(o, -11, -2, 17); return terrace(o, 6, 0, -12.5, 4.8); }
+    wing(o, 42, 17, 3); wing(o, 18, 18, 3, 0, 5, SIDE); gable(o, 18, 3, 14); wing(o, 15, 12, 2, -16, 6, SIDE); wing(o, 15, 12, 2, 16, 6, SIDE);
+    chimney(o, -10, -3, 22.5); chimney(o, 10, -3, 22.5); terrace(o, 8, 0, -13.5, 4.8);
+  },
+  school(o, n) {
+    if (n === 1) wing(o, 11, 8, 1, 0, 0, 0, RED);
+    else if (n === 2) { wing(o, 20, 11, 1, 0, 0, 0, RED); wing(o, 8, 9, 1, 11, 3, SIDE, RED); }
+    else { wing(o, 24, 12, 2, 0, 0, 0, RED); wing(o, 12, 11, 2, 9, 4, SIDE, RED); wing(o, 5, 5, 4, -9, 3, 0, PLASTER); }
+    for (let i = 0; i < 2 + n; i++) o.body.push(box(0.2, 4, 0.2, STEEL, -8 + i * 2.6, 0, 9 + n), box(1.6, 1, 0.1, JOLLY[i], -7.1 + i * 2.6, 2.9, 9 + n));
+  },
+  shop(o, n) {
+    if (n === 1) wing(o, 10, 8, 1, 0, 0, 0, '#2f6f8f');
+    else if (n === 2) wing(o, 17, 10, 1, 0, 0, 0, '#2f6f8f');
+    else { wing(o, 21, 12, 2, 0, 0, 0, '#2f6f8f'); o.glass.push(box(15, 4.4, 0.5, GLASS, 0, 0.9, 6.2)); }
+    for (let i = 0, k = 2 + n * 3; i < k; i++) o.body.push(box(0.35, 3.4, 0.25, JOLLY[i % JOLLY.length], (i - (k - 1) / 2) * 1.5, 0.2, 5 + n));   // skis on show
+  },
+  cafe(o, n) {
+    if (n === 1) { o.body.push(box(5, 3.2, 3.6, look.wall || '#2f6b4a', 0, 0.5, 0), box(6, 0.4, 5, look.trim, 0, 3.7, 0.4), box(5.4, 0.3, 4.4, SNOW, 0, 4.1, 0.4), box(5.2, 0.3, 1, TIMBER, 0, 1.8, 2.2)); o.glass.push(box(4, 1.3, 0.2, GLASS, 0, 2.2, 1.85)); return terrace(o, 2, 0, 6, 4); }
+    if (n === 2) { wing(o, 11, 8, 1, 0, -2, 0, '#2f6b4a'); return terrace(o, 3, 0, 6, 4); }
+    wing(o, 15, 9, 2, 0, -3, 0, '#2f6b4a'); terrace(o, 4, 0, 6, 4);
+  },
+  restaurant(o, n) {
+    if (n === 1) { wing(o, 14, 10, 1, 0, 0, 0, PLASTER); chimney(o, 4, 0, 9); return terrace(o, 2, 0, 8.5); }
+    if (n === 2) { wing(o, 22, 13, 2, 0, 0, 0, PLASTER); chimney(o, 7, 0, 15.5); return terrace(o, 4, 0, 10); }
+    wing(o, 28, 13, 2, 0, -2, 0, PLASTER); wing(o, 13, 13, 3, -7, 0, SIDE, PLASTER); chimney(o, 9, -2, 14);
+    o.glass.push(box(11, 4.6, 6, GLASS, 8, 0.6, 6)); o.body.push(box(11.8, 0.4, 6.8, look.trim, 8, 5.2, 6), box(11, 0.3, 6, SNOW, 8, 5.6, 6)); terrace(o, 5, 0, 12.5);
+  },
+  bar(o, n) {
+    if (n === 1) wing(o, 11, 8, 1, 0, -2); else if (n === 2) { wing(o, 18, 11, 1, 0, -2); chimney(o, -6, -2, 12); }
+    else { wing(o, 22, 12, 2, 0, -3); chimney(o, -8, -3, 15.5); o.body.push(box(8, 1, 5, DARK, 9, 0.4, 9), box(9, 0.5, 6, look.trim, 9, 6, 9), box(8.4, 0.3, 5.4, SNOW, 9, 6.5, 9), box(1.4, 3, 1.4, '#15191c', 5.8, 1.4, 9), box(1.4, 3, 1.4, '#15191c', 12.2, 1.4, 9)); for (const x of [5, 13]) o.body.push(box(0.4, 6, 0.4, STEEL, x, 0, 11.5)); }
+    terrace(o, n + 1, n === 3 ? -5 : 0, n === 3 ? 9 : 7.5, 4); firePit(o, n === 3 ? -14 : -6 - n * 2.5, 8);
+  },
+  inn(o, n) {
+    if (n === 1) { wing(o, 18, 11, 2, 0, 0, 0, '#5d7183'); return chimney(o, 6, 0, 15); }
+    if (n === 2) { wing(o, 29, 13, 3, 0, 0, 0, '#5d7183'); wing(o, 12, 11, 2, 0, 5, SIDE, '#5d7183'); return chimney(o, 10, 0, 18); }
+    wing(o, 36, 13, 3, 0, -5, 0, '#5d7183'); wing(o, 22, 12, 3, -13, 4, SIDE, '#5d7183'); wing(o, 22, 12, 3, 13, 4, SIDE, '#5d7183'); chimney(o, 0, -5, 19); firePit(o, 0, 8);
+  },
+  hotel(o, n) {
+    if (n === 1) wing(o, 36, 15, 3, 0, 0, 0, PLASTER);
+    else { const f = n === 3 ? 7 : 5; wing(o, 46 + (n - 2) * 6, 17, f, 0, 0, 0, PLASTER); wing(o, 34, 16, f - 1, -19 - (n - 2) * 2, 13, SIDE); wing(o, 34, 16, f - 1, 19 + (n - 2) * 2, 13, SIDE); }
+    if (n === 3) { wing(o, 13, 13, 10, 0, -1, 0, PLASTER); o.body.push(box(13, 0.5, 8, STONE, 0, 0.2, 25), box(11, 0.3, 6, '#3fb6c6', 0, 0.6, 25)); }
+    o.body.push(box(12, 0.6, 9, look.trim, 0, 4.6, 12), box(0.7, 4.6, 0.7, STONE, -5, 0, 15.5), box(0.7, 4.6, 0.7, STONE, 5, 0, 15.5)); chimney(o, 10, -2, [20, 28, 36][n - 1]);
+  },
+  peak(o, n) {
+    if (n === 1) { wing(o, 16, 11, 1, 0, 0, 0, STONE); return terrace(o, 3, 0, 10); }
+    wing(o, 30 + (n - 2) * 6, 15, n - 1, 0, 0, 0, STONE); wing(o, 16, 14, n, 0, 4, SIDE); gable(o, 14, n, 12);
+    o.body.push(box(36, 0.5, 12, look.trim, 0, 0.5, 13)); o.glass.push(box(12, 4, 0.3, GLASS, 0, 2, 12.2));
+    if (n === 3) { o.glass.push(part(new T.CylinderGeometry(6, 6, 6, 14), GLASS, -14, 4, 8)); o.body.push(part(new T.CylinderGeometry(6.8, 6.8, 0.8, 14), look.trim, -14, 7.4, 8), part(new T.CylinderGeometry(6.4, 6.4, 0.5, 14), SNOW, -14, 8, 8)); }
+  },
+  shed(o, n) {
+    // A steel barn with a roll-up door for each snowcat.
+    const doors = BAYS[n - 1], each = n === 3 ? 6 : 8.4, w = doors * each + 1, h = n === 3 ? 8.4 : 7;
+    o.body.push(box(w, h, 14, look.wall || '#1d5a4c', 0, 0, 0), ...roof(w, 14, h));
+    for (let i = 0; i < doors; i++) o.body.push(box(each - 1.6, 5, 0.3, '#c9d2d6', (i - (doors - 1) / 2) * each, 0, 7.1));
+    o.glass.push(box(w * 0.8, 0.8, 0.3, GLASS, 0, 5.6, 7.15));
+  },
+  patrol(o, n) {
+    const w = 5 + n * 3, d = 5 + n * 1.5, y = (n === 3 ? 2 : 1) * 3.3 + 5.1, z = d / 2 + 1.4;
+    wing(o, w, d, n === 3 ? 2 : 1, 0, 0, 0, '#b3261a');
+    if (n === 3) wing(o, 5, 5, 4, -5, -1, 0, '#b3261a');
+    // The cross stays red in every style, so help is easy to find.
+    o.body.push(box(3.4, 3.4, 0.2, '#c8281b', 0, y, z), box(2.4, 0.8, 0.3, '#ffffff', 0, y + 1.3, z + 0.1), box(0.8, 2.4, 0.3, '#ffffff', 0, y + 0.5, z + 0.1), box(0.3, 9, 0.3, STEEL, w / 2 + 2, 0, 3), box(0.15, 1.8, 3, '#c8281b', w / 2 + 2, 7, 4.5));
+  },
+  chalet(o) { wing(o, 13, 10, 2); chimney(o, 4, -2, 11); o.body.push(box(11, 0.4, 3, look.trim, 0, 0.5, 6.4)); },
+  rack(o, n) {
+    for (const z of [-3, 0, 3]) rail(o, 0, z, 15);
+    if (n === 2) { o.body.push(...roof(16, 9, 4.6)); for (const x of [-7.6, 7.6]) for (const z of [-4.2, 4.2]) o.body.push(box(0.4, 4.6, 0.4, look.trim, x, 0, z)); }
+  },
+  parking(o, n) {
+    o.body.push(box(4, 3, 6, look.wall || TIMBER, -53, 0, 0), box(4.8, 0.6, 6.8, SNOW, -53, 3, 0));
+    if (n < 2) return;
+    // The upper deck stands over the back two rows, with a ramp at the end.
+    o.body.push(box(86, 0.8, 28, '#8f989d', 0, 4.6, -15), box(86, 1.1, 0.4, look.trim, 0, 5.4, -1), box(86, 1.1, 0.4, look.trim, 0, 5.4, -29), part(new T.BoxGeometry(20, 0.6, 7).rotateZ(0.27), '#8f989d', -51, 2.6, -15));
+    for (let x = -40; x <= 40; x += 16) for (const z of [-28, -15, -2]) o.body.push(box(0.9, 4.6, 0.9, '#7b858b', x, 0, z));
+  }
+};
+const JOLLY = ['#e8481c', '#1467c8', '#f3b51b', '#1e9e6a', '#d2246a', '#f2f4f5'], BAYS = [2, 3, 5];
+
+const cache = {};
+export function buildingModel(type, level = 2, style = 'alpine') {
+  const key = `${type} ${level} ${style}`;
+  if (!cache[key]) {
+    const o = { body: [], glass: [] };
+    look = STYLES[style] || STYLES.alpine;
+    SHELLS[type](o, level);
+    if (BUILDINGS[type]?.rack && type !== 'rack') rail(o, 10, BUILDINGS[type].r * 0.7 + 2, 9);
+    cache[key] = { body: T.mergeGeometries(o.body), glass: o.glass.length && T.mergeGeometries(o.glass) };
+  }
+  const g = new T.Group(), { body, glass } = cache[key];
+  for (const q of [body, glass]) if (q) q.userData.shared = true;
+  for (const m of [new T.Mesh(body, solid), glass && new T.Mesh(glass, windows)]) if (m) { m.castShadow = m.receiveShadow = true; g.add(m); }
+  return g;
+}

@@ -1,10 +1,12 @@
 // The panels: top bar, resort pages, the tray for building, selecting and views, and the evening report.
-import { state, openTrails, countOf } from './resort.js';
+import { state, openTrails } from './resort.js';
 import { crowd, onHill, averageMood, lineWait, FIG } from './skiers.js';
-import { fairPrice, ridePrice, fairTram, tramPrice, roomFor, demand, goals, loanLimit, parkingCap, COSTS, DAY_SPEED, reasons } from './economy.js';
-import { LIFTS, BUILDINGS, LEVELS, STAGES } from './data.js';
+import { fairPrice, ridePrice, fairTram, tramPrice, roomFor, demand, goals, loanLimit, parkingCap, rooms, COSTS, DAY_SPEED, reasons } from './economy.js';
+import { STYLES } from './buildings.js';
+import { GROUPS, spec, specOf, LIFTS, BUILDINGS, LEVELS, STAGES } from './data.js';
 import { LENSES, conditionName, FOOD_REACH } from './lenses.js';
-import { liftPrice } from './edit.js';
+import { liftPrice, lightPrice } from './edit.js';
+import { CAT, catCount, catWork, groomPlan, groomedShare, nightOn, patrol, patrolShare, patrolled, parkCover } from './ops.js';
 import { FEATS, sizeText, featPrice, featText, featUpkeep, sideView, signOf } from './park.js';
 
 export const $ = (id) => document.getElementById(id);
@@ -12,8 +14,9 @@ export const ui = { tab: 'mountain', speed: 1, labels: 'all', lens: null, pick: 
 
 export const money = (v) => (v < 0 ? '−' : '') + '$' + (Math.abs(v) >= 1e6 ? (Math.abs(v) / 1e6).toFixed(2) + 'M' : Math.round(Math.abs(v)).toLocaleString('en-US'));
 const feet = (m) => Math.round(m * 3.281).toLocaleString('en-US') + ' ft';
+const miles = (m) => (m / 1609).toFixed(1);
 const SKY = { clear: 'Clear', cloud: 'Cloudy', snow: 'Snowing' };
-const NAMES = { tickets: 'Lift rides', tram: 'Tram tickets', food: 'Food and drink', lessons: 'Lessons and rentals', rooms: 'Hotel rooms', lifts: 'Running lifts', staff: 'Staff', grooming: 'Grooming', snow: 'Snowmaking', upkeep: 'Buildings', interest: 'Loan interest' };
+const NAMES = { tickets: 'Lift rides', tram: 'Tram tickets', food: 'Food and drink', lessons: 'Lessons', rentals: 'Rentals', apres: 'Après', rooms: 'Rooms', lifts: 'Running lifts', staff: 'Staff', grooming: 'Grooming', snow: 'Snowmaking', upkeep: 'Buildings', lights: 'Night lighting', claims: 'Injury claims', interest: 'Loan interest' };
 
 export function clockText(h) { const m = Math.floor((h % 1) * 60); return `${((Math.floor(h) + 11) % 12) + 1}:${String(m - m % 5).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; }
 
@@ -22,7 +25,7 @@ export function drawTop() {
   $('hour').textContent = clockText(state.hour);
   $('date').textContent = `${state.date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}, ${SKY[state.weather].toLowerCase()}`;
   const mood = Math.round(averageMood());
-  $('figures').innerHTML = [['Cash', money(state.cash)], ['On the hill', onHill().toLocaleString('en-US')], ['Guest mood', mood + '%'], ['Reputation', Math.round(state.reputation), 1], ['Snow base', Math.round(state.base) + ' in', 1]]
+  $('figures').innerHTML = [['Cash', money(state.cash)], ['On the hill', onHill().toLocaleString('en-US')], ['Guest mood', mood + '%'], ['Reputation', Math.round(state.reputation), 1], ['Groomed', Math.round(groomedShare() * 100) + '%', 1], ['Patrolled', Math.round(patrolShare() * 100) + '%', 1]]
     .map(([k, v, extra]) => `<div${extra ? ' class="extra"' : ''}><dt>${k}</dt><dd>${v}</dd></div>`).join('');
 }
 
@@ -32,13 +35,27 @@ export function drawSpeed() {
 
 export const lineText = (l) => { const w = lineWait(l) * DAY_SPEED * 60; return !l.open ? 'closed' : w < 1 ? 'no line' : `${Math.round(w)} min line`; };
 
+/** @private Grooming, patrol and night skiing at a glance, each with what to do next. */
+function crewsHtml() {
+  const plan = groomPlan(), cats = catCount(), share = groomedShare(), safe = patrolShare(), lit = openTrails().filter((t) => t.lit).length;
+  const bar = (v) => `<div class="bar"><i style="width:${Math.round(v * 100)}%"></i></div>`;
+  const wait = patrol.waits.length ? `, reached in about ${Math.max(1, Math.round(patrol.waits.reduce((a, b) => a + b, 0) / patrol.waits.length * DAY_SPEED * 60))} min` : '';
+  const risky = openTrails().filter((t) => { const c = parkCover(t); return c.have < c.need; });
+  return `<div class="goal"><div><span>Groomed last night</span><span>${Math.round(share * 100)}%</span></div>${bar(share)}
+    <p>${cats ? `Tonight ${cats} snowcat${cats > 1 ? 's' : ''} will groom ${miles(plan.done)} of ${miles(plan.wanted)} mi.` : 'You have no snowcats. Build a snowcat shed, then buy one.'}${cats && plan.missed.size ? ` ${plan.missed.size} run${plan.missed.size > 1 ? 's' : ''} will be missed.` : ''}</p></div>
+    <div class="goal"><div><span>Within reach of patrol</span><span>${Math.round(safe * 100)}%</span></div>${bar(safe)}
+    <p>${patrol.hurt ? `${patrol.hurt} hurt today${wait}.${patrol.left ? ` Nobody came for ${patrol.left}.` : ''}` : 'Nobody hurt so far today.'}${risky.length ? ` The park on ${risky[0].name} needs more patrollers in reach.` : ''}</p></div>
+    <p>${lit ? `${lit} run${lit > 1 ? 's' : ''} lit. ${nightOn() ? 'Night skiing runs until 9 PM.' : 'No open lift serves them yet.'}` : 'No runs are lit. Select a trail to add lights for night skiing.'}</p>`;
+}
+
 const PAGES = {
   mountain() {
     const dead = state.trails.filter((t) => t.dead).length;
     return `<h2>${openTrails().length} of ${state.trails.length} trails open</h2>
-    <p>${Math.round(state.fresh)} in of new snow. ${SKY[state.tomorrow]} tomorrow.${dead ? ` ${dead} trail${dead > 1 ? 's lead' : ' leads'} nowhere yet.` : ''}</p>
+    <p>${Math.round(state.base)} in base, ${Math.round(state.fresh)} in of new snow. ${SKY[state.tomorrow]} tomorrow.${dead ? ` ${dead} trail${dead > 1 ? 's lead' : ' leads'} nowhere yet.` : ''}</p>
+    ${crewsHtml()}
     <h3>Lifts</h3>${state.lifts.map((l, i) => `<div class="row plain"><button class="go" data-do="look" data-k="lifts" data-v="${i}">${l.name}<small>${LIFTS[l.type].name}, ${lineText(l)}</small></button><button class="pill ${l.open ? 'on' : 'shut'}" data-do="toggle" data-k="lifts" data-v="${i}">${l.open ? 'Open' : 'Closed'}</button></div>`).join('')}
-    <h3>Trails</h3>${state.trails.map((t, i) => `<div class="row"><span class="sign" style="color:${LEVELS[t.level].color}" title="${LEVELS[t.level].name}">${LEVELS[t.level].sign}</span><button class="go" data-do="look" data-k="trails" data-v="${i}">${t.name}<small>${t.dead ? 'Doesn’t reach a lift' : `${LEVELS[t.level].name}, ${feet(t.length)}`}</small></button><span class="btns"><button class="pill ${t.groom ? 'on' : ''}" data-do="groom" data-v="${i}" aria-pressed="${t.groom}">${t.groom ? 'Groomed' : 'Natural'}</button><button class="pill ${t.open ? 'on' : 'shut'}" data-do="toggle" data-k="trails" data-v="${i}">${t.open ? 'Open' : 'Closed'}</button></span></div>`).join('')}`;
+    <h3>Trails</h3>${state.trails.map((t, i) => `<div class="row"><span class="sign" style="color:${LEVELS[t.level].color}" title="${LEVELS[t.level].name}">${LEVELS[t.level].sign}</span><button class="go" data-do="look" data-k="trails" data-v="${i}">${t.name}<small>${t.dead ? 'Doesn’t reach a lift' : `${LEVELS[t.level].name}, ${feet(t.length)}${t.lit ? ', lit' : ''}`}</small></button><span class="btns"><button class="pill ${t.groom ? 'on' : ''}" data-do="groom" data-v="${i}" aria-pressed="${t.groom}">${t.groom ? 'Groomed' : 'Natural'}</button><button class="pill ${t.open ? 'on' : 'shut'}" data-do="toggle" data-k="trails" data-v="${i}">${t.open ? 'Open' : 'Closed'}</button></span></div>`).join('')}`;
   },
   money() {
     const fair = fairPrice(), t = state.today, l = state.last, net = (d) => Object.keys(NAMES).reduce((s, k) => s + (COSTS.includes(k) ? -d[k] : d[k]), 0);
@@ -65,7 +82,7 @@ const PAGES = {
     <div class="path">${STAGES.map((q, i) => `<span class="${i < state.stage ? 'past' : i === state.stage ? 'here' : ''}">${q.name}</span>`).join('')}</div>
     ${goals().map((g) => `<div class="goal ${g.done ? 'done' : ''}"><div><span>${g.name}</span><span>${g.done ? 'Done' : `${Math.max(0, Math.round(g.have)).toLocaleString('en-US')} / ${g.need.toLocaleString('en-US')}`}</span></div><div class="bar"><i style="width:${Math.min(100, Math.max(0, g.have / g.need * 100))}%"></i></div></div>`).join('')}
     ${s.unlocks ? `<h3>Next chapter unlocks</h3><p>${s.unlocks}, plus a ${money(s.grant)} investment.</p>` : ''}
-    <h3>Capacity</h3><p>Parking for ${parkingCap().toLocaleString('en-US')} guests${countOf('hotel') ? ` and ${countOf('hotel') * 180} hotel rooms` : ''}.</p>
+    <h3>Capacity</h3><p>Parking for ${parkingCap().toLocaleString('en-US')} guests${rooms() ? ` and ${rooms()} rooms to stay in` : ''}.</p>
     <h3>See another chapter</h3><p>This replaces the resort you’re running.</p><div class="pair">${['Opening day', 'Season four', 'Season ten'].map((n, i) => `<button class="wide quiet" data-do="visit" data-v="${i}">${n}</button>`).join('')}</div>`;
   }
 };
@@ -138,13 +155,13 @@ function gripHtml(type, price) {
 /** @private */
 function buildHtml(tip) {
   const kinds = ui.tool === 'lift' ? liftKinds(ui.kind).map(([k, d]) => [k, d.name, `${money(d.cost)} + ${money(d.perM)}/m${d.note ? `. ${d.note}` : ''}`, d.stage])
-    : ui.tool === 'building' ? Object.entries(BUILDINGS).map(([k, d]) => [k, d.name, `${money(d.cost)}. ${d.note}`, d.stage])
+    : ui.tool === 'building' ? Object.entries(BUILDINGS).filter(([, d]) => d.group === ui.group).map(([k, d]) => [k, d.name, `${money(spec(k, 1).cost)}. ${d.note}`, d.stage])
       : ui.tool === 'trail' ? [[26, 'Narrow', '26 m wide'], [36, 'Standard', '36 m wide'], [48, 'Boulevard', '48 m wide']] : [];
   const turn = ui.tool === 'building';
   // Once a lift or trail is under way the choices fold away so they don't cover the hill.
-  return `${tip.placing ? '' : `<div class="kinds">${kinds.map(([k, n, note, st]) => `<button data-do="kind" data-v="${k}" class="${String(ui.kind) === String(k) ? 'on' : ''}" ${st > state.stage ? 'disabled' : ''}>${n}<small>${st > state.stage ? `Unlocks at ${STAGES[st].name}` : note}</small></button>`).join('')}</div>`}
+  return `${turn ? `<div class="acts groups">${Object.entries(GROUPS).map(([k, n]) => `<button data-do="group" data-v="${k}" class="${ui.group === k ? 'on' : ''}" aria-pressed="${ui.group === k}">${n}</button>`).join('')}</div>` : ''}${tip.placing ? '' : `<div class="kinds">${kinds.map(([k, n, note, st]) => `<button data-do="kind" data-v="${k}" class="${String(ui.kind) === String(k) ? 'on' : ''}" ${st > state.stage ? 'disabled' : ''}>${n}<small>${st > state.stage ? `Unlocks at ${STAGES[st].name}` : note}</small></button>`).join('')}</div>`}
   <p id="tip" class="facts ${tip.bad ? 'bad' : ''}" style="margin-top:8px">${tip.text}</p>
-  ${ui.tool === 'lift' && !tip.placing ? gripHtml(ui.kind) : ''}<div class="acts">${turn ? '<button data-do="turn" data-v="1">Turn left</button><button data-do="turn" data-v="-1">Turn right</button>' : ''}${tip.placing ? '<button data-do="back">Undo point</button>' : ''}<button data-do="cancel">Cancel</button>${tip.ok ? `<button class="main" data-do="confirm" ${tip.bad ? 'disabled' : ''}>${tip.ok}</button>` : ''}</div>`;
+  ${ui.tool === 'lift' && !tip.placing ? gripHtml(ui.kind) : ''}<div class="acts">${turn ? '<button data-do="turn" data-v="1">Turn left</button><button data-do="turn" data-v="-1">Turn right</button>' + `<button data-do="nextStyle">Style: ${STYLES[state.style].name}</button>` : ''}${tip.placing ? '<button data-do="back">Undo point</button>' : ''}<button data-do="cancel">Cancel</button>${tip.ok ? `<button class="main" data-do="confirm" ${tip.bad ? 'disabled' : ''}>${tip.ok}</button>` : ''}</div>`;
 }
 
 /** @private */
@@ -159,9 +176,10 @@ function viewsHtml() {
 function parkHtml() {
   const t = ui.park, f = t.feats[ui.feat];
   const add = `<div class="kinds slim">${Object.entries(FEATS).map(([k, d]) => `<button data-do="addFeat" data-v="${k}" ${d.stage > state.stage ? 'disabled' : ''}>+ ${d.name}<small>${d.stage > state.stage ? `Unlocks at ${STAGES[d.stage].name}` : d.note}</small></button>`).join('')}</div>`;
+  const cover = parkCover(t), short = cover.have < cover.need;
   if (!f) {
     const n = t.tally, tries = n.clean + n.sketchy + n.crash;
-    return `<div class="headline"><div><h2>${t.name} park${t.park ? `: ${t.park.word}` : ''}</h2><p class="facts">${t.park ? `${t.park.tip}${tries ? ` Today ${Math.round(n.clean / tries * 100)}% of ${tries} tries landed clean.` : ''}` : 'Add a feature to start. It lands where the slope suits it. Tap another run to switch.'}</p></div><button class="x" data-do="tool" data-v="look" aria-label="Close the park builder">×</button></div>${t.park ? `<div class="bar" title="Park score"><i style="width:${t.park.score}%"></i></div>` : ''}${add}`;
+    return `<div class="headline"><div><h2>${t.name} park${t.park ? `: ${t.park.word}` : ''}</h2><p class="facts">${t.park ? `${t.park.tip}${tries ? ` Today ${Math.round(n.clean / tries * 100)}% of ${tries} tries landed clean.` : ''}${t.hurt ? ` ${t.hurt} hurt today.` : ''}${short ? ` <b class="bad">Dangerous: this park needs ${cover.need} patroller${cover.need > 1 ? 's' : ''} in reach and has ${cover.have}. Add or upgrade a patrol hut.</b>` : ` Patrol covers it.`}` : 'Add a feature to start. It lands where the slope suits it. Tap another run to switch.'}</p></div><button class="x" data-do="tool" data-v="look" aria-label="Close the park builder">×</button></div>${t.park ? `<div class="bar" title="Park score"><i style="width:${t.park.score}%"></i></div>` : ''}${add}`;
   }
   return `<div class="headline"><div><h2 id="featName"></h2></div><button class="x" data-do="shutFeat" aria-label="Back to the whole park">×</button></div>
   <div class="shape"><div class="sliders">${FEATS[f.k].sliders.map(([key, name, lo, hi, step]) => `<label><span>${name}<b id="v_${key}"></b></span><input type="range" data-feat="${key}" min="${lo}" max="${hi}" step="${step}" value="${f[key]}"></label>`).join('')}</div><div id="figures2"></div></div>
@@ -191,19 +209,46 @@ function pathHtml(s) {
   ${ui.live ? '' : `<div class="acts">${row.map(([w, n]) => `<button data-do="pathWidth" data-v="${w}" class="${w === now ? 'on' : ''}">${n}</button>`).join('')}</div><div class="acts">${ui.bend != null ? '<button class="main" data-do="removeBend">Remove this bend</button>' : ''}${s.kept ? '<button data-do="freePath">Reset to automatic</button>' : ''}<button class="danger" data-do="dropPath">Remove</button></div>`}`;
 }
 
+/** @private What a building gives you at its level. */
+function effect(d) {
+  return [d.seats && `${d.seats} seats`, d.beds && `${d.beds} rooms`, d.cars && `Room for ${d.cars.toLocaleString('en-US')} guests' cars`, d.lessons && `${Math.round(d.lessons / 4)} lessons a day`, d.rentals && `${d.rentals} rentals a day`,
+    d.bays && `Room for ${d.bays} cats`, d.teams && `${d.teams} patroller${d.teams > 1 ? 's' : ''}`, d.reach && `${feet(d.reach)} reach`, d.group === 'base' && d.rack && !d.seats && `${d.rack} pairs of skis`].filter(Boolean).join(', ');
+}
+/** @private A building's levels, with what each costs from here. */
+function tiersHtml(b) {
+  return `<div class="kinds slim">${specOf(b).tiers.map((_, i) => {
+    const d = spec(b.type, i + 1), cost = d.cost - specOf(b).cost, shut = i + 1 > b.level && d.stage > state.stage;
+    return `<button data-do="level" data-v="${i + 1}" class="${i + 1 === b.level ? 'on' : ''}" ${shut || i + 1 === b.level ? 'disabled' : ''}>${d.name}<small>${shut ? `Unlocks at ${STAGES[d.stage].name}` : `${i + 1 === b.level ? 'Now' : `${cost > 0 ? '+' : ''}${money(cost)}`}. ${effect(d)}`}</small></button>`;
+  }).join('')}</div>`;
+}
+/** @private */
+function stylesHtml(b) {
+  return `<div class="kinds slim">${Object.entries(STYLES).map(([k, s]) => `<button data-do="style" data-v="${k}" class="${k === (b.style || 'alpine') ? 'on' : ''}"><i class="dot" style="background:${s.swatch}"></i>${s.name}<small>${s.note}</small></button>`).join('')}</div>`;
+}
+
 /** @private The card for a selected building, lift or trail. While something is dragged, its live figures replace the usual line. */
 function pickHtml({ kind, item }) {
   if (kind === 'paths') return pathHtml(item);
-  const b = kind === 'buildings' && BUILDINGS[item.type], acts = [];
+  const b = kind === 'buildings' && specOf(item), acts = [];
   let facts, chips = '';
   if (b) {
-    facts = b.food ? `${(item.inside || 0) * FIG} of ${b.seats} seats taken. Feeds skiers within ${FOOD_REACH} m. Costs ${money(b.run)} a day.` : `${b.note}. Costs ${money(b.run)} a day.`;
+    facts = b.food ? `${(item.inside || 0) * FIG} of ${b.seats} seats taken. Feeds skiers within ${feet(FOOD_REACH)}. Costs ${money(b.run)} a day.` : `${b.note}. ${effect(b)}. Costs ${money(b.run)} a day.`;
+    if (item.type === 'shed') {
+      const plan = groomPlan(), jobs = [...plan.jobs].filter(([, s]) => s === item).map(([t]) => t), cats = item.cats || 0;
+      facts = `${cats} of ${b.bays} bays full. ${cats ? `Tonight: ${miles(jobs.reduce((n, t) => n + catWork(t), 0))} of ${miles(cats * CAT.range)} mi, on ${jobs.length} run${jobs.length === 1 ? '' : 's'}.` : 'It needs a snowcat before it can groom.'} Each cat covers ${miles(CAT.range)} mi inside the ring, for ${money(CAT.run)} a night.`;
+      if (cats < b.bays) acts.push(`<button class="main" data-do="cat" data-v="1">Buy a snowcat, ${money(CAT.cost)}</button>`);
+      if (cats) acts.push(`<button data-do="cat" data-v="-1">Sell one, +${money(CAT.cost)}</button>`);
+    }
+    if (item.type === 'patrol') facts = `${b.teams} patroller${b.teams > 1 ? 's cover' : ' covers'} every run inside the ring, now ${Math.round(patrolShare() * 100)}% of your open runs. Costs ${money(b.run)} a day.`;
     if (item.rack) facts = item.type === 'rack' ? `${item.rack.held * FIG} of ${b.rack} pairs of skis here. Any building within 200 m can use it.` : `${facts} Its own rack holds ${b.rack} pairs, ${item.rack.held * FIG} there now.`;
     if (item.nopath) acts.push('<button class="main" data-do="linkDoor">Connect a path</button>');
     acts.push('<button data-do="turn" data-v="1">Turn left</button>', '<button data-do="turn" data-v="-1">Turn right</button>');
+    chips = ui.styles ? stylesHtml(item) : tiersHtml(item);
+    acts.push(`<button data-do="styles" class="${ui.styles ? 'on' : ''}" aria-expanded="${!!ui.styles}">${ui.styles ? 'Show levels' : `Style: ${STYLES[item.style || 'alpine'].name}`}</button>`);
+    if (ui.styles) acts.splice(0, acts.length - 1, '<button data-do="styleAll">Use on every building</button>');
   } else {
     facts = kind === 'lifts' ? `${lineText(item)[0].toUpperCase() + lineText(item).slice(1)}. ${feet(item.len)} long, ${feet(item.drop)} of vertical.`
-      : `${LEVELS[item.level].sign} ${LEVELS[item.level].name}, ${Math.round(item.steep * 100)}% at its steepest. ${conditionName(item)}, ${(item.count * FIG).toLocaleString('en-US')} people on it now.${item.dead ? ' It doesn’t reach a lift.' : ''}`;
+      : `${LEVELS[item.level].sign} ${LEVELS[item.level].name}, ${Math.round(item.steep * 100)}% at its steepest. ${conditionName(item)}, ${(item.count * FIG).toLocaleString('en-US')} people on it now.${item.dead ? ' It doesn’t reach a lift.' : ''}${kind === 'trails' ? ` ${Math.round(patrolled(item) * 100)}% patrolled.${item.groom ? ` ${groomPlan().missed.get(item) || ''}` : ''}` : ''}`;
     const now = kind === 'lifts' ? item.type : item.width, price = (k) => liftPrice(k, item.x0, item.z0, item.x1, item.z1) - liftPrice(item.type, item.x0, item.z0, item.x1, item.z1);
     const list = kind === 'lifts' ? liftKinds(item.type).filter(([, d]) => !d.surface || item.len <= d.max).map(([k, d]) => [k, d.name, d.stage > state.stage ? `Unlocks at ${STAGES[d.stage].name}` : k === now ? `${d.seats} seats` : `${price(k) > 0 ? '+' : ''}${money(price(k))}`, d.stage > state.stage])
       : [[26, 'Narrow'], [36, 'Standard'], [48, 'Boulevard']].map(([k, n]) => { const d = (k - item.width) * item.line.length * 6; return [k, n, Math.abs(d) < 1 ? `${k} m wide` : `${d > 0 ? '+' : ''}${money(d)}`]; });
@@ -212,9 +257,9 @@ function pickHtml({ kind, item }) {
     if (kind === 'lifts') chips += gripHtml(item.type, price);
     if (ui.bend != null) acts.push('<button class="main" data-do="removeBend">Remove this bend</button>');
     acts.push(`<button data-do="pickOpen" class="${item.open ? 'on' : ''}">${item.open ? 'Open' : 'Closed'}</button>`);
-    if (kind === 'trails') acts.push(`<button data-do="pickGroom" class="${item.groom ? 'on' : ''}">${item.groom ? 'Groomed nightly' : 'Left natural'}</button>`);
+    if (kind === 'trails') acts.push(`<button data-do="pickGroom" class="${item.groom ? 'on' : ''}">${item.groom ? 'Groomed nightly' : 'Left natural'}</button>`, `<button data-do="light" class="${item.lit ? 'on' : ''}" aria-pressed="${!!item.lit}">${item.lit ? `Lit until 9 PM. Remove, +${money(lightPrice(item.line))}` : `Add lights, ${money(lightPrice(item.line))}`}</button>`);
   }
-  acts.push('<button class="danger" data-do="remove">Remove</button>');
+  if (!(b && ui.styles)) acts.push('<button class="danger" data-do="remove">Remove</button>');
   return `<div class="headline"><div>${b ? `<h2>${b.name}</h2>` : `<input type="text" id="rename" value="${item.name.replace(/"/g, '&quot;')}" maxlength="24" aria-label="Name">`}<p class="facts ${ui.live?.bad ? 'bad' : ''}">${ui.live ? ui.live.text : facts}</p></div><button class="x" data-do="cancel" aria-label="Close">×</button></div>${ui.live ? '' : `${chips}<div class="acts">${acts.join('')}</div>`}`;
 }
 
@@ -230,7 +275,7 @@ export function drawReport() {
   ui.notes = { r: why };
   el.innerHTML = `${up ? `<div class="up"><h2>You’re a ${STAGES[state.stage].name.toLowerCase()} now</h2><p>Investors put in ${money(up.grant)}. Unlocked: ${up.unlocks.toLowerCase()}.</p></div>` : ''}
   <h2>${l.profit >= 0 ? `You cleared ${money(l.profit)}` : `You lost ${money(-l.profit)}`}</h2>
-  <p>${l.guests.toLocaleString('en-US')} guests, ${Math.round(l.mood)}% mood, ${Math.round(l.wait)} min average line. Reputation ${rep === 0 ? 'held at' : rep > 0 ? `rose ${rep} to` : `fell ${-rep} to`} ${Math.round(state.reputation)}. The snowcats are out now.</p>
+  <p>${l.guests.toLocaleString('en-US')} guests, ${Math.round(l.mood)}% mood, ${Math.round(l.wait)} min average line.${l.nightGuests ? ` ${l.nightGuests.toLocaleString('en-US')} came for night skiing.` : ''} ${l.hurt ? `${l.hurt} hurt${l.left ? `, and nobody came for ${l.left}` : `, reached in about ${Math.max(1, Math.round(l.reply))} min`}.` : 'Nobody was hurt.'} Reputation ${rep === 0 ? 'held at' : rep > 0 ? `rose ${rep} to` : `fell ${-rep} to`} ${Math.round(state.reputation)}. ${l.groomed ? `The snowcats are grooming ${miles(l.groomed * 1000)} mi tonight.` : 'No snowcats are out tonight.'}</p>
   ${why.length ? `<h3>Why the day went this way</h3>${why.map((n, i) => noteHtml(n, i, 'r')).join('')}` : ''}
   <table><tbody>${Object.keys(NAMES).filter((k) => l[k] > 0).map(row).join('')}<tr class="sum"><td>Profit</td><td>${money(l.profit)}</td></tr></tbody></table>
   <button class="wide" data-do="morning">Open tomorrow morning</button>`;

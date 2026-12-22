@@ -2,7 +2,7 @@
 // would be too long, and are the same map guests walk by. A path the player bent stays bent.
 import { heightAt, curve, clamp, lerp } from './terrain.js';
 import { state } from './resort.js';
-import { BUILDINGS, PLAZA } from './data.js';
+import { BUILDINGS, specOf, PLAZA } from './data.js';
 
 const CELL = 4, DETOUR = 1.5, SNOW = 1.7;   // a loop is added past DETOUR; keep it below SNOW, or guests cut across before a path appears
 const gap = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
@@ -151,6 +151,7 @@ export function layPaths(chalets) {
   for (const e of state.kept) e.ends.forEach((id, i) => { if (id != null) { const d = doorOf(state.buildings.find((b) => b.id === id)); e.pts[i ? e.pts.length - 1 : 0] = [d.x, d.z]; } });
   const groups = [{ hub: { x: PLAZA.x, z: PLAZA.z + 4 }, doors: state.lifts.filter((l) => l.z0 > 480).map(lineEnd) }];
   for (const b of state.buildings) {
+    if (BUILDINGS[b.type].reach) continue;           // crews don't need a path for guests
     const d = { ...doorOf(b), b };
     if (b.z > 480) { groups[0].doors.push(d); continue; }
     const tops = state.lifts.map((l) => ({ l, x: l.x1 + l.dx * 8, z: l.z1 + l.dz * 8 })).sort((p, r) => gap(p.x, p.z, b.x, b.z) - gap(r.x, r.z, b.x, b.z)), top = tops[0];
@@ -191,7 +192,7 @@ export const racks = () => state.buildings.filter((b) => b.rack).map((b) => b.ra
 // Each figure is four guests, so a rack for 36 pairs of skis holds nine figures.
 export function setRacks() {
   for (const b of state.buildings) {
-    const slots = BUILDINGS[b.type].rack;
+    const slots = specOf(b).rack;
     if (!slots) continue;
     const p = b.type === 'rack' ? b : turned(b, 10, BUILDINGS[b.type].r * 0.7 + 2);
     b.rack = Object.assign(b.rack || { used: 0, held: 0 }, { b, x: p.x, z: p.z, y: heightAt(p.x, p.z), rot: b.rot, slots, open: b.type === 'rack' });

@@ -6,7 +6,8 @@ import { state, ropeAt, liftsNear } from './resort.js';
 import { ridePark } from './park.js';
 import { wayTo, doorOf, lineEnd, findRack, racks } from './paths.js';
 import { ridePrice, tramPrice, tramPull } from './economy.js';
-import { LIFTS, BUILDINGS, PLAZA } from './data.js';
+import { skiable, loading, nightOn, closing, DUSK, patrol, clearPatrol, callPatrol, stepPatrol, parkCover } from './ops.js';
+import { LIFTS, BUILDINGS, specOf, PLAZA } from './data.js';
 import { FLEET, SKIS, JACKET_COLORS } from './models.js';
 import { sampleCrowd, clearHeat, condition, FOOD_REACH } from './lenses.js';
 
@@ -28,10 +29,10 @@ const mood = (s, d, why, topic, item) => {
 
 export function clearCrowd() {
   Object.assign(crowd, { notes: {}, list: [], due: 0, joined: 0, scores: [], lineTime: 0, rides: 0, skied: 0, sampled: 0 });
-  clearHeat();
+  clearHeat(); clearPatrol();
   for (const l of state.lifts) { l.queue = []; l.chairs.forEach((c) => { c.riders = []; }); }
-  for (const t of state.trails) { t.count = 0; t.tally = { clean: 0, sketchy: 0, crash: 0 }; }
-  for (const b of state.buildings) b.inside = 0;
+  for (const t of state.trails) { t.count = 0; t.hurt = 0; t.tally = { clean: 0, sketchy: 0, crash: 0 }; }
+  for (const b of state.buildings) b.inside = b.served = 0;
 }
 
 /** @private A new guest walks in from the parking lot. */
@@ -39,8 +40,10 @@ function arrive(priceMood) {
   const lots = state.buildings.filter((b) => b.type === 'parking'), lot = lots[(rnd() * lots.length) | 0] || PLAZA;
   const odds = SKILL[state.stage], r = rnd(), skill = r < odds[0] ? 0 : r < odds[0] + odds[1] ? 1 : 2;
   const s = { id: crowd.joined, name: NAMES[(rnd() * NAMES.length) | 0], skill, mood: 68 + priceMood, runs: 0, food: 0, stay: 4 + (rnd() * 6 | 0), wait: 0, thought: 'Just got here. First chair, here I come.', free: rnd() < 0.1 + bestPark() / 500, phase: rnd() * 6, pace: 0.85 + rnd() * 0.35, x: lot.x + rnd() * 40 - 20, z: lot.z + rnd() * 20 - 10, y: 0, yaw: 0, roll: 0 };
+  s.late = state.hour > 15 || rnd() < 0.12;           // happy to ski under the lights
   crowd.list.push(s); crowd.joined++;
-  toLift(s);
+  const shop = state.buildings.find((b) => specOf(b).rentals > (b.served || 0));
+  if (shop && rnd() < 0.3 && !s.test) { shop.served = (shop.served || 0) + FIG; walkTo(s, doorOf(shop), () => { state.today.rentals += 32 * FIG; toLift(s); }, shop, 11); } else toLift(s);
   return s;
 }
 
@@ -54,7 +57,7 @@ function fit(s, t) { const d = Math.min(t.level, 2) - s.skill, f = d === 0 ? 1 :
 /** @private The best park on the hill, which is what freestyle riders travel for. */
 const bestPark = () => Math.max(0, ...state.trails.filter((t) => t.open && !t.dead && t.park).map((t) => t.park.score));
 /** @private */
-const usable = (l) => (l.starts || []).filter((t) => t.open && !t.dead);
+const usable = (l) => (l.starts || []).filter(skiable);
 
 /** @private */
 function pickBy(list, weight) {
@@ -76,16 +79,26 @@ function appeal(s, l) {
 }
 /** @private Choose a lift nearby: good runs off the top, short line at the bottom. */
 function toLift(s, reach = 420, onSnow = false) {
-  const lifts = liftsNear(s.x, s.z, s.runs ? reach : 900).filter((l) => l.open && usable(l).length);
-  if (!lifts.length || state.hour > 15.5 || s.runs >= s.stay) return goHome(s);
+  const lifts = liftsNear(s.x, s.z, s.runs ? reach : 900).filter((l) => loading(l) && usable(l).length);
+  if (!lifts.length || (state.hour > 15.5 && !(s.late && nightOn())) || s.runs >= s.stay) return goHome(s);
   const l = pickBy(lifts, (q) => Math.max(...usable(q).map((t) => fit(s, t))) / (1 + lineWait(q) * 0.065) ** 2 * appeal(s, q));
   const join = () => { s.mode = 'queue'; s.lift = l; s.wait = 0; l.queue.push(s); };
   if (onSnow) moveTo(s, l.x0 - l.dx * 16, l.z0 - l.dz * 16, 13, join, l); else walkTo(s, lineEnd(l), join, l, 11);
 }
 
+/** @private One drink before the drive home, if a bar in the village has room. */
+function visitBar(s) {
+  s.partied = true;
+  const bar = state.buildings.find((b) => specOf(b).apres && Math.hypot(b.x - s.x, b.z - s.z) < 500 && (b.inside || 0) < specOf(b).seats / FIG);
+  if (!bar) return false;
+  bar.inside = (bar.inside || 0) + 1; s.table = bar;
+  walkTo(s, doorOf(bar), () => { s.mode = 'inside'; s.left = 20 + rnd() * 20; s.in = bar; state.today.apres += specOf(bar).apres * FIG; }, bar);
+  return true;
+}
 /** @private */
 function goHome(s) {
   if (s.leaving) return;
+  if (!s.partied && s.mood > 35 && rnd() < 0.35 && visitBar(s)) return;
   s.leaving = true;
   crowd.scores.push(s.mood);
   s.thought = s.mood > 72 ? 'Best day this winter. Booking again tonight.' : s.mood > 50 ? 'Good day. My legs are done.' : 'Not sure that was worth the money.';
@@ -95,13 +108,13 @@ function goHome(s) {
 
 /** @private Stop for food when hungry and somewhere close has a seat. */
 function maybeEat(s) {
-  if (s.runs < 2 + s.food * 5 || state.hour > 15.3 || rnd() < 0.35) return false;
+  if (s.runs < 2 + s.food * 5 || state.hour > (s.late && nightOn() ? 19.5 : 15.3) || rnd() < 0.35) return false;
   const stops = state.buildings.filter((b) => BUILDINGS[b.type].food && Math.hypot(b.x - s.x, b.z - s.z) < FOOD_REACH);
-  const free = stops.find((b) => (b.inside || 0) < BUILDINGS[b.type].seats / FIG);
+  const free = stops.find((b) => (b.inside || 0) < specOf(b).seats / FIG);
   if (!free) { mood(s, stops.length ? -3 : -4, stops.length ? 'Nowhere to sit for lunch.' : 'Starving. Is there any food up here?', stops.length ? 'seats' : 'food', stops[0] || s.trail); return false; }
   free.inside = (free.inside || 0) + 1; s.food++;
   s.table = free;
-  const eat = () => { s.mode = 'inside'; s.left = 14 + rnd() * 10; s.in = free; state.today.food += BUILDINGS[free.type].food * FIG; };
+  const eat = () => { s.mode = 'inside'; s.left = 14 + rnd() * 10; s.in = free; state.today.food += specOf(free).food * FIG; };
   // Skis come off first. They look for the rack that makes the shortest walk.
   const door = doorOf(free), rack = findRack(s.x, s.z, free);
   if (rack) {
@@ -121,19 +134,23 @@ function maybeEat(s) {
 function startRun(s, t, at = 0) {
   s.mode = 'ski'; s.trail = t; s.at = at; s.part = 0; t.count++; t.passes = (t.passes || 0) + clamp(36 / state.base, 0.5, 1.6);   // thin cover wears out sooner
   s.off = 0;
+  // Now and then someone gets hurt, more often when a run is too hard for them or skied off.
+  const over = Math.min(t.level, 2) - s.skill, risk = 0.0015 + (over > 1 ? 0.05 : over === 1 ? 0.01 : 0) + (condition(t) === 3 ? 0.003 : 0);
+  s.fall = !s.test && rnd() < risk ? at + 4 + (rnd() * Math.max(1, t.line.length - at - 10) | 0) : -1;
   if (at) return;
   const d = Math.min(t.level, 2) - s.skill;
   if (d > 1) mood(s, -7, `${t.name} is way over my head.`, 'hard', t);
   else if (d === 1) mood(s, -2, `${t.name} is a step up for me. Slow and steady.`);
-  else if (d === 0) mood(s, t.groom ? 3 : 2.4, `${t.name} is exactly my kind of run.`, 'fit', t);
+  else if (d === 0) mood(s, 2.7, `${t.name} is exactly my kind of run.`, 'fit', t);
   else mood(s, 0.8, `Easy laps on ${t.name}.`);
   if (condition(t) === 3) mood(s, -1.5, `${t.name} is skied off.`, 'worn', t);
+  if (!t.smooth && s.skill < 2 && condition(t) === 2) mood(s, -1.8, `${t.name} wasn’t groomed last night.`, 'rough', t);
   if (condition(t) === 0) mood(s, 2, `Powder on ${t.name}!`, 'powder', t);
 }
 
 /** @private Off the top of a lift. */
 function unload(s, l) {
-  const runs = usable(l);
+  const lit = usable(l), runs = lit.length ? lit : l.starts.filter((t) => t.open && !t.dead);   // the last riders up still ski down in the dusk
   s.x = l.x1 + l.dx * 6; s.z = l.z1 + l.dz * 6;
   if (!runs.length) return goHome(s);
   if (s.skill === 0 && !s.taught) {
@@ -167,7 +184,8 @@ function ski(s, dt) {
   s.part += v * dt;
   while (s.at < last && s.part >= t.step[s.at + 1]) {
     s.part -= t.step[s.at + 1]; s.at++;
-    const f = t.forks.find((q) => q.at === s.at && q.trail.open && !q.trail.dead);
+    if (s.at === s.fall) return hurt(s, t);
+    const f = t.forks.find((q) => q.at === s.at && skiable(q.trail));
     if (f && rnd() < 0.4 * fit(s, f.trail) + 0.03) { t.count--; return startRun(s, f.trail); }
   }
   if (s.at >= last) return finishRun(s);
@@ -188,7 +206,23 @@ function landed(s, t, h) {
   t.tally[h.end]++;
   if (h.end === 'crash') { s.mode = 'down'; s.left = 5; mood(s, -4, `Ate it on the ${what} on ${t.name}.`, 'crash', t); }
   else mood(s, h.f.thrill * (h.end === 'clean' ? 0.4 : 0.1), h.end === 'clean' ? `Stomped the ${what} on ${t.name}!` : `Nearly lost it on the ${what}.`, h.end === 'clean' ? 'stomp' : 'wobble', t);
-  if (s.test) crowd.told?.(h);
+  if (s.test) return crowd.told?.(h);
+  // Bigger features hurt more people, and more so without the patrol huts to keep them checked.
+  const cover = parkCover(t), odds = (h.end === 'crash' ? 0.5 : 0.0006 * h.f.hard ** 2 * (h.end === 'sketchy' ? 3 : 1)) * (cover.have < cover.need ? 1.6 : 1);
+  if (rnd() < odds) hurt(s, t);
+}
+/** @private Down and staying down until patrol arrives. */
+function hurt(s, t) {
+  s.mode = 'hurt'; t.count--; t.hurt = (t.hurt || 0) + 1;
+  callPatrol(s);
+}
+/** @private Patrol brought them in, or nobody came. */
+function treated(s, seconds, helped) {
+  if (!helped) mood(s, -40, `I lay on ${s.trail.name} for ages and nobody came.`, 'hurt', s.trail);
+  else if (seconds > 45) mood(s, -14, `Patrol took a long time to reach me on ${s.trail.name}.`, 'hurt', s.trail);
+  else mood(s, -5, `Patrol got to me fast on ${s.trail.name}. Just a sprain.`);
+  crowd.scores.push(s.mood);
+  s.leaving = true; s.mode = 'gone';
 }
 // Send someone down to try a feature right now.
 export function sendRider(t, f, told) {
@@ -201,7 +235,7 @@ export function sendRider(t, f, told) {
 
 /** @private Chairs circle the rope. Passing the bottom loads the line, passing the top lets riders off. */
 function runLift(l, dt) {
-  const def = LIFTS[l.type], loop = l.len * 2, riding = l.chairs.some((c) => c.riders.length), move = (l.open || riding) && !state.night && state.hour < 18 ? def.speed * dt : 0;
+  const def = LIFTS[l.type], loop = l.len * 2, riding = l.chairs.some((c) => c.riders.length), move = (l.open || riding) && !state.night && state.hour < closing() - 0.2 ? def.speed * dt : 0;
   // A closed lift sends its line away and runs until everyone aboard is off.
   if (!l.open) for (const s of l.queue.splice(0)) toLift(s);
   for (const c of l.chairs) {
@@ -210,7 +244,7 @@ function runLift(l, dt) {
     if (was < l.len && c.d >= l.len) { for (const s of c.riders) unload(s, l); c.riders = []; }
     if (c.d >= loop) {
       c.d -= loop;
-      if (state.hour < 15.6 && l.open) c.riders = l.queue.splice(0, def.seats);
+      if (loading(l)) c.riders = l.queue.splice(0, def.seats);
       // Every ride pays, and a happy guest is worth more than a grumpy one. Short surface lifts charge less, and a tram has its own ticket.
       const fare = def.tram ? tramPrice() : ridePrice(state.sold) * (def.surface ? 0.25 : 1);
       c.riders.forEach((s, i) => { s.mode = 'ride'; s.seat = i; crowd.rides++; crowd.lineTime += s.wait; state.today[def.tram ? 'tram' : 'tickets'] += FIG * fare * (0.4 + s.mood / 115); });
@@ -247,6 +281,7 @@ export function stepCrowd(dt, priceMood) {
   for (const s of crowd.list) if (s.rack) { s.rack.used++; if (s.off_) s.rack.held++; }
   while (crowd.due >= 1 && crowd.list.length < FLEET) { arrive(priceMood); crowd.due--; }
   for (const l of state.lifts) runLift(l, dt);
+  stepPatrol(dt, treated);
   for (const s of crowd.list) {
     if (s.mode === 'ski') ski(s, dt);
     else if (s.mode === 'move') {
@@ -260,11 +295,12 @@ export function stepCrowd(dt, priceMood) {
       s.roll = 1.4; s.y = heightAt(s.x, s.z);
       if ((s.left -= dt) < 0) { s.mode = 'ski'; s.roll = 0; }
     } else if (s.mode === 'inside' && (s.left -= dt) < 0) {
-      s.in.inside--; s.table = null; mood(s, 7, 'Warm again. One more run.', 'warm', s.in);
+      s.in.inside--; s.table = null; if (specOf(s.in).apres) { mood(s, 6, 'Good band, cold beer. Best part of the day.', 'warm', s.in); gearUp(s); goHome(s); continue; }
+      mood(s, 7, 'Warm again. One more run.', 'warm', s.in);
       const pile = s.rack || s.dump;
       if (s.off_ && pile) walkTo(s, { x: pile.x, z: pile.z + 2 }, () => { gearUp(s); backOut(s); }, null); else { gearUp(s); backOut(s); }
     }
-    if (state.hour > 15.6 && s.mode === 'queue') { s.lift.queue.splice(s.lift.queue.indexOf(s), 1); goHome(s); }
+    if (state.hour > DUSK && s.mode === 'queue' && !loading(s.lift)) { s.lift.queue.splice(s.lift.queue.indexOf(s), 1); goHome(s); }
   }
   crowd.list = crowd.list.filter((s) => s.mode !== 'gone');
   crowd.sampled += dt;
@@ -274,7 +310,7 @@ export function stepCrowd(dt, priceMood) {
 // Something was removed: anyone using it, or on their way to it, finds another plan.
 export function sendAway(item) {
   for (const s of crowd.list) {
-    const using = (['ski', 'down'].includes(s.mode) && s.trail === item) || (['queue', 'ride'].includes(s.mode) && s.lift === item) || (s.mode === 'inside' && s.in === item) || (s.mode === 'move' && s.goal === item);
+    const using = (['ski', 'down', 'hurt'].includes(s.mode) && s.trail === item) || (['queue', 'ride'].includes(s.mode) && s.lift === item) || (s.mode === 'inside' && s.in === item) || (s.mode === 'move' && s.goal === item);
     if (s.after === item) s.after = null;
     if (s.rack?.b === item) s.rack = null;             // their skis turn up at the door
     if (s.table === item) { if (s.mode === 'inside') item.inside = 0; s.table = null; gearUp(s); }
@@ -285,11 +321,12 @@ export function sendAway(item) {
 const o = new T.Object3D();
 o.rotation.order = 'YXZ';
 const FED_UP = new T.Color('#d93a2b'), OKAY = new T.Color('#e3a21a'), HAPPY = new T.Color('#2e9e5b'), tint = new T.Color();
-const plank = new T.Color('#30383e');
+const PATROL_RED = new T.Color('#c8101c'), plank = new T.Color('#30383e');
 export function drawCrowd(mesh, skis, byMood) {
   let n = 0, k = 0;
   const ski = (c) => { if (k < SKIS) { skis.setColorAt(k, c); skis.setMatrixAt(k++, o.matrix); } };
   for (const s of crowd.list) {
+    if (n >= FLEET) break;
     if (s.mode === 'inside' || (s.mode === 'ride' && LIFTS[s.lift.type].cabin)) continue;
     o.position.set(s.x, s.y, s.z); o.rotation.set(0, s.yaw, s.roll); o.scale.setScalar(1.25); o.updateMatrix();
     // A figure's place in the draw list changes all the time, so its colour goes with it.
@@ -299,6 +336,8 @@ export function drawCrowd(mesh, skis, byMood) {
     if (!s.off_) ski(plank);
     if (s.off_ && s.dump) { o.position.set(s.dump.x, heightAt(s.dump.x, s.dump.z) + 2, s.dump.z); o.rotation.set(1.45, 0, 0); o.updateMatrix(); ski(JACKET_COLORS[s.id % JACKET_COLORS.length]); }
   }
+  // Patrollers, in red.
+  for (const c of patrol.calls) if (c.x !== undefined && n < FLEET) { o.position.set(c.x, heightAt(c.x, c.z), c.z); o.rotation.set(0, c.yaw || 0, 0); o.scale.setScalar(1.6); o.updateMatrix(); mesh.setColorAt(n, PATROL_RED); mesh.setMatrixAt(n++, o.matrix); ski(plank); }
   // Racked skis: a pair for each guest, leaning on the bars from one end to the other.
   for (const r of racks()) {
     const bars = r.open ? 3 : 1, long = r.open ? 14 : 8.4, each = Math.ceil(r.slots / 2 / bars);

@@ -2,10 +2,11 @@
 import * as T from '../vendor/three.js';
 import { terrain, HALF, SIZE, heightAt, gradeAt, gradePad, gradeTrail, curve, shade, clamp, lerp, rng } from './terrain.js';
 import { view, refreshGround, paintSurface, plantForest } from './scene.js';
-import { buildingModel, liftModel, lampPosts, plazaModel, carMesh } from './models.js';
+import { buildingModel } from './buildings.js';
+import { liftModel, lampPosts, floodlights, plazaModel, carMesh } from './models.js';
 import { drawParks } from './park.js';
 import { layPaths, setRacks } from './paths.js';
-import { LIFTS, BUILDINGS, PLAZA, ROAD, CHALETS, RESORTS } from './data.js';
+import { LIFTS, BUILDINGS, PLAZA, ROAD, CHALETS, RESORTS, fullLevel } from './data.js';
 
 export const state = { lifts: [], trails: [], buildings: [] };
 const JOIN = 45;                     // metres within which a run meets a lift top or another run
@@ -13,31 +14,34 @@ const REACH = 150;                   // metres skiers will glide from a run's en
 const near = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 
 // The resort is saved in this browser after every change and every night. A saved day starts again from the morning.
-const KEY = 'powder-day-v2', PLAIN = ['stage', 'cash', 'debt', 'reputation', 'markup', 'tramMarkup', 'dayNo', 'snowmaking', 'base', 'fresh', 'weather', 'tomorrow', 'bestGuests', 'bestProfit'];
+const KEY = 'powder-day-v2', PLAIN = ['stage', 'cash', 'debt', 'reputation', 'markup', 'tramMarkup', 'dayNo', 'snowmaking', 'base', 'fresh', 'weather', 'tomorrow', 'bestGuests', 'bestProfit', 'style'];
 export function save() {
   const bare = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
   const data = { ...bare(state, PLAIN), date: state.date.toISOString(), trees: [...state.trees].map((v, i) => (v ? [i, v] : 0)).filter(Boolean),
-    lifts: state.lifts.map((l) => bare(l, ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open'])), trails: state.trails.map((t) => bare(t, ['name', 'width', 'groom', 'open', 'pts', 'passes', 'feats'])), buildings: state.buildings.map((b) => bare(b, ['type', 'x', 'z', 'rot', 'id', 'nopath'])), kept: state.kept, gone: state.gone, paths: state.paths.map((p) => ({ line: p.line.map((q) => q.map(Math.round)) })) };
+    lifts: state.lifts.map((l) => bare(l, ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open'])), trails: state.trails.map((t) => bare(t, ['name', 'width', 'groom', 'smooth', 'lit', 'open', 'pts', 'passes', 'feats'])), buildings: state.buildings.map((b) => bare(b, ['type', 'x', 'z', 'rot', 'id', 'nopath', 'cats', 'level', 'style'])), kept: state.kept, gone: state.gone, paths: state.paths.map((p) => ({ line: p.line.map((q) => q.map(Math.round)) })) };
   try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* private browsing: play on without saving */ }
 }
 export function saved() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }
 export function loadSaved() {
   const d = saved(), trees = new Uint8Array(200 * 200);
   for (const [i, v] of d.trees) trees[i] = v;
-  Object.assign(state, { kept: [], gone: [], paths: [], markup: 1, tramMarkup: 1 }, d, { date: new Date(d.date), trees, hour: 8.5, night: false });
+  Object.assign(state, { kept: [], gone: [], paths: [], markup: 1, tramMarkup: 1, style: 'alpine' }, d, { date: new Date(d.date), trees, hour: 8.5, night: false });
+  for (const t of state.trails) t.smooth ??= t.groom;
+  for (const b of state.buildings) b.level ||= fullLevel(b.type);
   rebuild();
 }
 
 export function loadResort(n) {
   const r = RESORTS[n];
   Object.assign(state, {
-    stage: r.stage, cash: r.cash, debt: r.debt, reputation: r.reputation, markup: 1, tramMarkup: 1, date: new Date(r.date + 'T12:00'),
+    stage: r.stage, cash: r.cash, debt: r.debt, reputation: r.reputation, markup: 1, tramMarkup: 1, style: 'alpine', date: new Date(r.date + 'T12:00'),
     hour: 8.5, night: false, dayNo: 1, snowmaking: false, base: 28 + n * 8, fresh: 3, weather: 'clear', tomorrow: 'snow',
     bestGuests: 0, bestProfit: 0, kept: [], gone: [], paths: [], trees: new Uint8Array(200 * 200), lifts: [], trails: [], buildings: []
   });
   for (const l of r.lifts) state.lifts.push({ ...l, open: true });
   for (const t of r.trails) state.trails.push({ groom: true, ...t, pts: t.pts.map((p) => p.slice()), open: true });
-  for (const b of r.buildings) state.buildings.push({ ...b });
+  for (const t of state.trails) t.smooth = t.groom;
+  for (const b of r.buildings) state.buildings.push({ level: fullLevel(b.type), ...b });
   rebuild();
 }
 
@@ -229,18 +233,19 @@ function showModels() {
   // Building shapes are cached and shared; everything else is rebuilt, so free the old copies.
   if (view.built) { view.scene.remove(view.built); view.built.traverse((m) => { if (m.geometry && !m.geometry.userData.shared) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); }); }
   const g = view.built = new T.Group();
-  for (const b of state.buildings) { const m = buildingModel(b.type); m.position.set(b.x, b.y, b.z); m.rotation.y = b.rot; m.userData.building = b; b.model = m; g.add(m); }
+  for (const b of state.buildings) { const m = buildingModel(b.type, b.level, b.style); m.position.set(b.x, b.y, b.z); m.rotation.y = b.rot; m.userData.building = b; b.model = m; g.add(m); }
   for (const l of state.lifts) g.add(liftModel(l));
   for (const [x, z, rot] of chalets()) { const m = buildingModel('chalet'); m.position.set(x, heightAt(x, z), z); m.rotation.y = rot; g.add(m); }
   g.add(plazaModel({ x: PLAZA.x, z: PLAZA.z + 20, y: heightAt(PLAZA.x, PLAZA.z + 20) }));
   const lamps = [];
   for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2, x = PLAZA.x + Math.cos(a) * 60, z = PLAZA.z + Math.sin(a) * 46; lamps.push({ x, z, y: heightAt(x, z) }); }
   g.add(lampPosts(lamps));
+  for (const t of state.trails) if (t.lit) g.add(floodlights(t));
   // Parking bays: four rows a lot. The day fills them up.
   const bays = [], rnd = rng(21), lots = state.buildings.filter((b) => b.type === 'parking');
   for (const b of lots) for (let row = 0; row < 4; row++) for (let i = 0; i < 26; i++) {
     const ox = -40 + i * 3.2, oz = -22 + row * 14, cos = Math.cos(b.rot), sin = Math.sin(b.rot);
-    if (Math.abs(ox) > 6) bays.push([b.x + ox * cos + oz * sin, b.z - ox * sin + oz * cos, b.y, rnd(), b.rot]);   // the middle stays clear to drive in
+    if (Math.abs(ox) > 6) bays.push([b.x + ox * cos + oz * sin, b.z - ox * sin + oz * cos, b.y, rnd(), b.rot]), b.level > 1 && row < 2 && bays.push([b.x + ox * cos + oz * sin, b.z - ox * sin + oz * cos, b.y + 5.4, rnd(), b.rot]);   // the middle stays clear to drive in
   }
   bays.sort((a, b) => a[3] - b[3]);
   view.cars = carMesh(Math.max(1, bays.length));

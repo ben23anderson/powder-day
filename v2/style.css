@@ -171,3 +171,6 @@ p + .price{margin-top:22px}
 .note{border-left:4px solid var(--rule);padding:2px 0 2px 12px;margin:10px 0}.note p{margin:0;font-size:15px;line-height:1.35}.note.poor{border-color:var(--patrol)}.note.good{border-color:#1f8a4c}
 .note button{margin-top:6px;min-height:44px;padding:0 14px;border-radius:6px;background:#f0f3f2;font-weight:700}
 #tabs button{padding-left:4px;padding-right:4px}
+.groups{margin:0 0 10px}.groups button{height:44px}.dot{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:7px;vertical-align:-2px;box-shadow:0 0 0 1px #0003}
+@media(max-width:860px){.groups{flex-wrap:nowrap;overflow-x:auto}.groups button{flex:0 0 auto}}
+.goal .bar+p{margin-top:8px}.kinds.slim:has(.dot) button{flex-basis:118px;padding:8px 10px 6px}

@@ -16,16 +16,39 @@ export const LIFTS = {
   tram: { name: 'Aerial tram', note: 'Two cabins of 100. Sells its own ticket', seats: 25, speed: 22, cost: 600000, perM: 200, run: 11500, worth: 50, cabin: true, tram: true, stage: 3 }
 };
 
-// `seats` limits a food stop, `beds` a hotel, `cars` a parking lot. `r` is the pad graded beneath it.
+// `seats` limits a food stop, `beds` a hotel, `cars` a parking lot. `r` is the pad graded beneath it, `reach` how far a crew works from it.
 export const BUILDINGS = {
-  lodge: { name: 'Day lodge', note: 'Food and warmth at the base', cost: 50000, run: 1300, r: 26, food: 26, seats: 70, rack: 36, worth: 6 },
-  school: { name: 'Ski school', note: 'Lessons and rentals for beginners', cost: 35000, run: 1500, r: 18, lessons: true, worth: 5 },
-  restaurant: { name: 'Restaurant', note: 'Higher spend per visit', cost: 45000, run: 1300, r: 20, food: 44, seats: 60, rack: 36, worth: 9 },
-  parking: { name: 'Parking lot', note: '900 more guests can get here', cost: 25000, run: 300, r: 52, cars: 900, worth: 0 },
-  rack: { name: 'Ski rack', note: 'Holds 108 pairs. Guests leave skis here to walk', cost: 8000, run: 40, r: 9, rack: 108, worth: 0 },
-  peak: { name: 'Peak lodge', note: 'Food up high, with a view', cost: 110000, run: 2900, r: 24, food: 36, seats: 60, rack: 36, worth: 10, stage: 1 },
-  hotel: { name: 'Slopeside hotel', note: '180 rooms, sold every night', cost: 220000, run: 7000, r: 42, beds: 180, worth: 18, stage: 1 }
+  lodge: { group: 'base', name: 'Day lodge', tiers: ['Warming hut', 'Day lodge', 'Grand lodge'], note: 'Food and warmth at the base', cost: 50000, run: 1300, r: 26, food: 26, seats: 70, rack: 36, worth: 6 },
+  school: { group: 'base', name: 'Ski school', tiers: ['Lesson hut', 'Ski school', 'Snow sports academy'], note: 'Lessons for beginners', cost: 35000, run: 1500, r: 18, lessons: 400, worth: 5 },
+  shop: { group: 'base', name: 'Rental shop', tiers: ['Rental shed', 'Rental shop', 'Demo center'], note: 'Skis and boots for guests who arrive without', cost: 30000, run: 1000, r: 16, rentals: 300, worth: 4 },
+  parking: { group: 'base', name: 'Parking lot', tiers: ['Parking lot', 'Parking deck'], full: 1, note: 'More guests can get here', cost: 25000, run: 300, r: 52, cars: 900, worth: 0 },
+  rack: { group: 'base', name: 'Ski rack', tiers: ['Ski rack', 'Covered racks'], full: 1, note: 'Guests leave skis here to walk', cost: 8000, run: 40, r: 9, rack: 108, worth: 0 },
+  cafe: { group: 'food', name: 'Café', tiers: ['Coffee cart', 'Café', 'Bakery café'], note: 'Small and cheap, fits anywhere', cost: 20000, run: 500, r: 12, food: 15, seats: 32, worth: 3 },
+  restaurant: { group: 'food', name: 'Restaurant', tiers: ['Grill', 'Restaurant', 'Fine dining'], note: 'Higher spend per visit', cost: 45000, run: 1300, r: 20, food: 44, seats: 60, rack: 36, worth: 9 },
+  bar: { group: 'food', name: 'Après bar', tiers: ['Beer garden', 'Après bar', 'Music hall'], note: 'Guests stop in on their way home', cost: 40000, run: 1100, r: 18, apres: 24, seats: 80, rack: 36, worth: 6 },
+  peak: { group: 'food', name: 'Peak lodge', tiers: ['Summit hut', 'Peak lodge', 'Skyline lodge'], note: 'Food up high, with a view', cost: 110000, run: 2900, r: 24, food: 36, seats: 60, rack: 36, worth: 10, stage: 1 },
+  inn: { group: 'stay', name: 'Inn', tiers: ['Bunkhouse', 'Inn', 'Townhouses'], note: 'A first place to stay the night', cost: 90000, run: 2600, r: 24, beds: 70, worth: 8 },
+  hotel: { group: 'stay', name: 'Slopeside hotel', tiers: ['Small hotel', 'Slopeside hotel', 'Grand hotel'], note: 'Rooms sold every night', cost: 220000, run: 7000, r: 42, beds: 180, worth: 18, stage: 1 },
+  shed: { group: 'crew', name: 'Snowcat shed', tiers: ['Cat shelter', 'Snowcat shed', 'Grooming center'], note: 'Snowcats are bought separately', cost: 15000, run: 250, r: 15, bays: 3, reach: 500, worth: 1 },
+  patrol: { group: 'crew', name: 'Patrol hut', tiers: ['Patrol post', 'Patrol hut', 'Patrol station'], note: 'Patrollers reach injured guests nearby', cost: 20000, run: 900, r: 10, teams: 2, reach: 400, worth: 3 }
 };
+export const GROUPS = { base: 'Base area', food: 'Food and drink', stay: 'Places to stay', crew: 'Crews' };
+
+// Buildings go up small and are upgraded in place. The figures above describe the level in `full`, normally the second.
+const STEPS = [{ cost: 0.5, size: 0.5, worth: 0.6, run: 0.6, reach: 0.8 }, { cost: 1, size: 1, worth: 1, run: 1, reach: 1 }, { cost: 2, size: 2, worth: 1.6, run: 1.8, reach: 1.25 }];
+export const fullLevel = (type) => BUILDINGS[type].full || 2;
+const sheets = {};
+// The figures for one type at one level.
+export function spec(type, level) {
+  return sheets[type + level] ||= (() => {
+    const d = BUILDINGS[type], k = STEPS[level - fullLevel(type) + 1], out = { ...d, name: d.tiers[level - 1], level, size: k.size };
+    for (const f of ['cost', 'run', 'worth', 'reach']) if (d[f]) out[f] = d[f] * k[f];
+    for (const f of ['seats', 'rack', 'beds', 'cars', 'lessons', 'rentals', 'bays', 'teams']) if (d[f]) out[f] = Math.min(Math.round(d[f] * k.size), f === 'bays' ? 5 : Infinity);
+    out.stage = level > 2 ? (d.stage || 0) + 1 : d.stage || 0;
+    return out;
+  })();
+}
+export const specOf = (b) => spec(b.type, b.level);
 
 export const LEVELS = [
   { name: 'Easier', sign: '●', color: '#1f8a4c' },
@@ -38,11 +61,11 @@ export const LEVELS = [
 // The four chapters. Finishing every goal moves the resort up and unlocks what is listed.
 export const STAGES = [
   { name: 'Local hill', market: 16, grant: 60000, story: 'One chair, two runs, and families who have skied here for thirty years.', unlocks: 'High-speed lifts, six-packs, peak lodge, hotel',
-    goals: [['Open 4 trails', (s) => [s.openTrails, 4]], ['Host 600 guests in a day', (s) => [s.bestGuests, 600]], ['Clear $18,000 in one day', (s) => [s.bestProfit, 18000]]] },
+    goals: [['Open 4 trails', (s) => [s.openTrails, 4]], ['Put a snowcat to work', (s) => [s.cats, 1]], ['Host 600 guests in a day', (s) => [s.bestGuests, 600]], ['Clear $18,000 in one day', (s) => [s.bestProfit, 18000]]] },
   { name: 'Ski area', market: 16.5, grant: 180000, story: 'People drive up from the city now. They expect short lines and a hot lunch.', unlocks: 'Gondola, eight-packs, high-speed six-packs',
-    goals: [['Run a high-speed chair', (s) => [s.swift, 1]], ['Open 8 trails', (s) => [s.openTrails, 8]], ['Reach 68 reputation', (s) => [s.reputation, 68]]] },
+    goals: [['Run a high-speed chair', (s) => [s.swift, 1]], ['Open 8 trails', (s) => [s.openTrails, 8]], ['Put patrol within reach of 60% of your runs', (s) => [s.patrolled, 60]], ['Reach 64 reputation', (s) => [s.reputation, 64]]] },
   { name: 'Regional resort', market: 17.5, grant: 500000, story: 'Weekends sell out. The summit is still closed, and everyone asks about it.', unlocks: 'Aerial tram, the destination market',
-    goals: [['Put a gondola on the mountain', (s) => [s.count('gondola'), 1]], ['Open a slopeside hotel', (s) => [s.count('hotel'), 1]], ['Host 2,200 guests in a day', (s) => [s.bestGuests, 2200]]] },
+    goals: [['Put a gondola on the mountain', (s) => [s.count('gondola'), 1]], ['Light a run for night skiing', (s) => [s.lit, 1]], ['Open a slopeside hotel', (s) => [s.count('hotel'), 1]], ['Bring 2 buildings to their top level', (s) => [s.top, 2]], ['Host 2,200 guests in a day', (s) => [s.bestGuests, 2200]]] },
   { name: 'Destination', market: 18.5, grant: 0, story: 'They fly in for this. You built it one run at a time.', unlocks: '',
     goals: [['Reach 85 reputation', (s) => [s.reputation, 85]], ['Pay off the bank', (s) => [s.debt ? 0 : 1, 1]]] }
 ];
@@ -76,24 +99,26 @@ const R = {
   crown: { name: 'The Crown', width: 30, groom: false, pts: [[-44, -802], [-14, -660], [34, -500], [64, -346]] }
 };
 const B = {
-  lodge: { type: 'lodge', x: 4, z: 632, rot: 0 }, school: { type: 'school', x: 84, z: 634, rot: -0.35 },
+  hut1: { type: 'lodge', x: 4, z: 632, rot: 0, level: 1 }, lodge: { type: 'lodge', x: 4, z: 632, rot: 0 }, school: { type: 'school', x: 84, z: 634, rot: -0.35 },
   lot: { type: 'parking', x: -190, z: 924, rot: 0 }, food: { type: 'restaurant', x: -72, z: 690, rot: 0.75 },
   hotel: { type: 'hotel', x: 24, z: 752, rot: Math.PI }, hotel2: { type: 'hotel', x: 176, z: 700, rot: -1.9 },
   lot2: { type: 'parking', x: -78, z: 924, rot: 0 }, food2: { type: 'restaurant', x: 98, z: 730, rot: -2.4 },
   rack: { type: 'rack', x: 40, z: 592, rot: 0 }, rack2: { type: 'rack', x: -76, z: 612, rot: 0 },
-  peak: { type: 'peak', x: -124, z: -874, rot: 0.3 }, mid: { type: 'peak', x: 118, z: -384, rot: 0 }, lot3: { type: 'parking', x: 34, z: 924, rot: 0 }, lot4: { type: 'parking', x: 146, z: 924, rot: 0 }
+  peak: { type: 'peak', x: -124, z: -874, rot: 0.3 }, mid: { type: 'peak', x: 118, z: -384, rot: 0 }, lot3: { type: 'parking', x: 34, z: 924, rot: 0 }, lot4: { type: 'parking', x: 146, z: 924, rot: 0 },
+  shed: { type: 'shed', x: -180, z: 575, rot: 0, cats: 2 }, shed3: { type: 'shed', x: -180, z: 575, rot: 0, cats: 3 }, shedTop: { type: 'shed', x: 190, z: -420, rot: 0, cats: 2 },
+  hut: { type: 'patrol', x: 200, z: 575, rot: 0 }, hutMid: { type: 'patrol', x: -10, z: -300, rot: 0 }, hutEast: { type: 'patrol', x: 620, z: -200, rot: 0 }, hutWest: { type: 'patrol', x: -440, z: 160, rot: 0 }, hutTop: { type: 'patrol', x: -140, z: -700, rot: 0 }
 };
 
 const pick = (from, keys) => keys.split(' ').map((k) => ({ ...from[k] }));
 
 // Three moments in the same resort's life.
 export const RESORTS = [
-  { label: 'Opening day', stage: 0, cash: 95000, debt: 0, reputation: 55, date: '2026-12-19',
-    lifts: pick(L, 'old'), trails: pick(R, 'first meadow'), buildings: pick(B, 'lodge lot') },
+  { label: 'Opening day', stage: 0, cash: 125000, debt: 0, reputation: 55, date: '2026-12-19',
+    lifts: pick(L, 'old'), trails: pick(R, 'first meadow'), buildings: pick(B, 'hut1 lot') },
   { label: 'Season four', stage: 1, cash: 410000, debt: 250000, reputation: 64, date: '2029-01-13',
-    lifts: pick(L, 'old timber'), trails: pick(R, 'first meadow elk liberty plunge roundup'), buildings: pick(B, 'lodge lot school food lot2 rack') },
+    lifts: pick(L, 'old timber'), trails: pick(R, 'first meadow elk liberty plunge roundup'), buildings: pick(B, 'lodge lot school food lot2 rack shed hut hutMid') },
   { label: 'Season ten', stage: 3, cash: 1400000, debt: 4200000, reputation: 78, date: '2036-02-14',
     lifts: pick(L, 'old timber sunrise west summit'),
     trails: pick(R, 'first meadow elk liberty plunge roundup dawn hawk long juniper widow skyline crown'),
-    buildings: pick(B, 'lodge lot school food hotel hotel2 lot2 food2 peak mid lot3 lot4 rack rack2') }
+    buildings: pick(B, 'lodge lot school food hotel hotel2 lot2 food2 peak mid lot3 lot4 rack rack2 shed3 shedTop hut hutMid hutEast hutWest hutTop') }
 ];

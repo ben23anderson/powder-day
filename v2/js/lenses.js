@@ -3,7 +3,8 @@ import * as T from '../vendor/three.js';
 import { N, CELL, HALF, alongLine, gradeAt, clamp } from './terrain.js';
 import { view, heatOn } from './scene.js';
 import { state } from './resort.js';
-import { BUILDINGS } from './data.js';
+import { BUILDINGS, specOf } from './data.js';
+import { groomPlan, patrolled } from './ops.js';
 
 const V = N + 1;
 export const FOOD_REACH = 240;       // metres a hungry skier will go for food
@@ -14,6 +15,8 @@ export const LENSES = {
   mood: { name: 'Mood', note: 'Where people are happy or fed up', legend: [['#d93a2b', 'Fed up'], ['#e3a21a', 'Okay'], ['#2e9e5b', 'Happy']] },
   food: { name: 'Food reach', note: 'Runs too far from a meal', legend: [['#e9a63a', 'Food nearby'], ['#d93a2b', 'Run with none nearby']] },
   snow: { name: 'Snow', note: 'How each run is skiing today', legend: [['#3b7be0', 'Powder'], ['#2e9e5b', 'Groomed'], ['#e3a21a', 'Packed'], ['#d93a2b', 'Skied off']] },
+  groom: { name: 'Grooming', note: 'What the snowcats will cover tonight', legend: [['#2e9e5b', 'Groomed tonight'], ['#d93a2b', 'Out of reach or range'], ['#7fa3cc', 'Left natural'], ['#cfe6d8', 'Shed reach']] },
+  patrol: { name: 'Patrol', note: 'Where help comes quickly', legend: [['#2e9e5b', 'Patrolled'], ['#d93a2b', 'No patrol nearby'], ['#cfe6d8', 'Hut reach']] },
   steep: { name: 'Steepness', note: 'Plan runs before you cut them', legend: [['#1f8a4c', 'Easier'], ['#1467c8', 'More difficult'], ['#15191c', 'Most difficult'], ['#d93a2b', 'Experts only']] }
 };
 
@@ -40,8 +43,9 @@ export function sampleCrowd(list) {
 // How a run is skiing: 0 powder, 1 groomed, 2 packed, 3 skied off.
 export function condition(t) {
   const wear = (t.passes || 0) * 36 / (t.length * t.width);
-  return wear > 0.55 ? 3 : wear > 0.25 ? 2 : state.fresh > 4 && !t.groom ? 0 : t.groom ? 1 : 2;
+  return wear > 0.55 ? 3 : wear > 0.25 ? 2 : state.fresh > 4 && !t.smooth ? 0 : t.smooth ? 1 : 2;
 }
+export const patrolledText = (t) => `${Math.round(patrolled(t) * 100)}% patrolled`;
 export const conditionName = (t) => LENSES.snow.legend[condition(t)][1];
 
 /** @private A colour part-way along a lens's scale, v from 0 to 1. */
@@ -72,6 +76,14 @@ export function paintLens(lens) {
     for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
       const g = gradeAt(i * CELL - HALF, j * CELL - HALF);
       put(j * V + i, ramp[g < 0.395 ? 0 : g < 0.475 ? 1 : g < 0.7 ? 2 : 3], g < 0.06 ? 0 : 190);
+    }
+  } else if (lens === 'groom' || lens === 'patrol') {
+    const base = state.buildings.filter((b) => b.type === (lens === 'groom' ? 'shed' : 'patrol')), plan = groomPlan();
+    const near = (k) => { const x = (k % V) * CELL - HALF, z = ((k / V) | 0) * CELL - HALF; return base.some((b) => Math.hypot(b.x - x, b.z - z) < specOf(b).reach); };
+    for (let k = 0; k < V * V; k++) if (near(k)) put(k, ramp[ramp.length - 1], 110);
+    for (const t of state.trails) {
+      if (!t.cells) { t.cells = []; alongLine(t.line, t.width / 2, (k) => t.cells.push(k)); }
+      for (const k of t.cells) put(k, ramp[lens === 'patrol' ? (near(k) ? 0 : 1) : plan.jobs.has(t) ? 0 : plan.missed.has(t) ? 1 : 2], t.open ? 225 : 70);
     }
   } else {
     const stops = state.buildings.filter((b) => BUILDINGS[b.type].food);

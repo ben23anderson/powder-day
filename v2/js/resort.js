@@ -91,7 +91,8 @@ export function rebuild() {
   const homes = chalets().map((c) => ({ x: c[0], z: c[1], r: 13 }));
   const roads = state.roads = open ? layRoads(lots, chalets()) : [];
   layPaths(chalets()); setRacks();
-  paintSurface(state.trails, [...(open ? [PLAZA] : []), ...pads, ...homes, ...lots.map((b) => ({ x: b.x, z: b.z, r: 48, square: true, rot: b.rot }))], roads, state.paths);
+  view.repaint = () => paintSurface(state.trails, [...(open ? [PLAZA] : []), ...pads, ...homes, ...lots.map((b) => ({ x: b.x, z: b.z, r: 48, square: true, rot: b.rot }))], roads, state.paths);
+  view.repaint();
   view.keepClear = underLift;
   plantForest(state.trees);
   showModels();

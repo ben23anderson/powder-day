@@ -98,7 +98,7 @@ function nearRope(l) {
   return from(l.x0 + (l.x1 - l.x0) * k, l.z0 + (l.z1 - l.z0) * k, 150);
 }
 
-// Several times a second is plenty: the sound card smooths what falls between. `cats` are the snowcats out tonight.
+// Several times a second is plenty: the sound card smooths what falls between. `cats` are the snowcats at work.
 export function hear(dt, cats) {
   if (!loops || sound.ctx.state !== 'running' || (wait += dt) < 0.07) return;
   const step = wait, time = sound.ctx.currentTime, on = !state.night && !ui.skip && (ui.speed > 0 || $('help').open), quiet = on ? 1 : 0;
@@ -161,7 +161,6 @@ export function hear(dt, cats) {
     if (Math.random() < 0.65) once('car', p.loud * 0.9, p.pan, 0.85 + Math.random() * 0.35); else once('door', p.loud * 0.6, p.pan);
   }
 
-  // Snowcats at night.
-  const cat = state.night ? cats.map((q) => from(q.m.position.x, q.m.position.z, 240)).sort((q, r) => r.loud - q.loud)[0] : null;
+  const cat = cats.map((q) => from(q.m.position.x, q.m.position.z, 240)).sort((q, r) => r.loud - q.loud)[0];
   set(loops.cat, cat ? cat.loud * 0.5 : 0, cat?.pan, 'cat', 0.3); set(loops.motor, cat ? cat.loud * 0.3 : 0, cat?.pan, '', 0.3);
 }

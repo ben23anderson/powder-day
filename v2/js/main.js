@@ -20,7 +20,7 @@ import { openHelp, resetFeel, setupHelp } from './help.js';
 import { setupMenu, listenMenu, menuActs, openMenu, drawMenu, inMenu, pickBase, store } from './menu.js';
 import { saves, newId, readSave, setThumb } from './saves.js';
 import { standsFor, showRun, setPlan, bookedOn, answer, SEASON, book, unbook, endSeason, held } from './events.js';
-import { CAT, catCount, groomPlan, nightOn, closing } from './ops.js';
+import { CAT, catCount, groomPlan, nightOn, closing, dayCats, freshRuns, catFor, groomNow, dayMinutes } from './ops.js';
 
 const TRAIL_NAMES = ['Cornice', 'Backlight', 'Cold Smoke', 'Tumbleweed', 'Ptarmigan', 'Second Cup', 'Lost Glove', 'Moose Drool', 'Afterglow', 'Switchback', 'Ghost Pine', 'Last Call'];
 const LIFT_NAMES = ['Ridgeline', 'Alpenglow', 'Bluebird', 'North Star', 'Cascade', 'Lookout'];
@@ -48,6 +48,7 @@ function frame() {
   windows.emissiveIntensity = windowPower;
   glow.opacity = night * 0.36 * (nightOn() && !state.night ? 1 : 0.25);
   drawCrowd(skiers, skis, ui.lens === 'mood');
+  if (!state.night) showDayCats();
   hear(dt, cats);
   view.cars.count = Math.round(view.cars.userData.bays * clamp(onHill() / Math.max(1, view.cars.userData.bays * 7), 0, 1));
   if (view.show) view.show.userData.fans.forEach((m, i) => { m.position.y = Math.abs(Math.sin(clock * 5 + i * 1.6)) * (state.event && state.hour >= state.event.from && state.hour < state.event.to ? 0.9 : 0); });
@@ -73,6 +74,7 @@ function frame() {
     if (ui.finished) { ui.finished = false; toast('That’s the basics. The mountain is yours.'); }
     if (state.night) return;
     if (Math.floor(state.hour) !== savedHour) { savedHour = Math.floor(state.hour); save(); }
+    if (freshRuns.length) { toast(`${new Intl.ListFormat('en').format(freshRuns.map((t) => t.name))} ${freshRuns.length > 1 ? 'are' : 'is'} smooth again.`); freshRuns.length = 0; view.repaint(); }
     for (const l of state.lifts) if (held(l) !== !!l.told) { l.told = held(l); toast(`${l.name} ${l.told ? 'has stopped. It should run again by ' + (l.hold[1] > 12 ? '1 PM' : 'noon') : 'is running again'}.`); }
     if (!busy()) drawPanel();
     if (ui.pick && ui.tool === 'look' && !$('tray').matches(':active')) drawTray();
@@ -106,8 +108,23 @@ const busy = () => $('panel').matches(':active') || $('page').contains(document.
 /** @private */
 function evening() { closeDay(); flyTo(PLAZA.x - 160 * Math.sin(PLAZA.rot), PLAZA.z - 160 * Math.cos(PLAZA.rot), 620, 0.5, -0.2, PLAZA.rot); setThumb(state.slot, snapshot()); document.body.classList.add('night'); setTool('look'); drawTop(); drawBanner(); drawGuide(); drawReport(); startCats(); showEvent(); store(); }
 
+/** @private */
+function parkCats() { for (const c of cats) view.scene.remove(c.m); cats = []; }
+/** @private Snowcats out in the daytime. */
+function showDayCats() {
+  for (const c of cats) if (!dayCats.includes(c.job)) view.scene.remove(c.m);
+  cats = dayCats.map((job) => cats.find((c) => c.job === job) || { job, m: catModel() });
+  for (const { job, m } of cats) {
+    const { x, z, yaw } = job, dx = Math.sin(yaw) * 10, dz = Math.cos(yaw) * 10;
+    view.scene.add(m);
+    m.children[2].visible = false;                 // no headlight spill by day
+    m.position.set(x, heightAt(x, z), z);
+    m.lookAt(x + dx, heightAt(x + dx, z + dz), z + dz);
+  }
+}
 /** @private Each shed's snowcats work the runs they were given, all night. */
 function startCats() {
+  parkCats();
   const runs = openTrails().filter((t) => t.smooth);
   cats = runs.slice(0, Math.min(12, catCount())).map((t, i) => { const m = catModel(); view.scene.add(m); return { m, t, at: (i * 0.37 % 1) * (t.line.length - 2), way: i % 2 ? 1 : -1, off: (i % 3 - 1) * t.width * 0.25 }; });
 }
@@ -209,6 +226,7 @@ function labelNumbers() {
     if (riders.has(q.item)) t = `${Math.round(riders.get(q.item)[0] / riders.get(q.item)[1])}%`;
     if (q.kind === 'trails' && ui.lens === 'snow') t = conditionName(q.item);
     if (q.kind === 'trails' && ui.lens === 'patrol') t = `${patrolledText(q.item)}${q.item.hurt ? `, ${q.item.hurt} hurt` : ''}`;
+    if (q.kind === 'trails' && catFor(q.item)) t = 'Grooming';
     if (q.note.textContent !== t) { q.note.textContent = t; }
     q.w = q.el.offsetWidth;
   }
@@ -654,6 +672,12 @@ const act = {
     toast(t.lit ? `${t.name} stays open until 9 PM.` : `${t.name} closes at dusk again. You got ${money(price)} back.`);
   },
   pickGroom() { ui.pick.item.groom = !ui.pick.item.groom; drawTray(); drawPanel(); },
+  // Send a snowcat out now: to the selected run, or one from the list by number.
+  groomNow(v) {
+    const t = v === undefined ? ui.pick.item : state.trails[v], why = groomNow(t);
+    drawTray(); drawPanel(); labelNumbers();
+    toast(why || (t.open ? `A snowcat is heading to ${t.name}. Guests share half the run for about ${dayMinutes(t)} minutes.` : `A snowcat is heading to ${t.name}. It’s closed, so this takes about ${dayMinutes(t)} minutes.`));
+  },
   lens(v) { ui.lens = v || null; paintLens(ui.lens); drawLegend(); drawRibbons(); labelNumbers(); if (v && innerWidth <= 860) setTool('look'); else drawTray(); },
   labels(v) { ui.labels = v; makeLabels(); drawTray(); },
   camera(v) { const s = land.summit; ({ front: () => flyTo(20, 120, 1500, 0.34, 0), above: () => flyTo(20, 60, 60, 26, 0), village: () => flyTo(PLAZA.x, PLAZA.z, 250, 0.45, -0.4, PLAZA.rot), summit: () => flyTo(s[0], s[1] + 60, 380, 0.4, 0.5) })[v](); },
@@ -698,8 +722,7 @@ const act = {
       endSeason(ui.perk); ui.perk = null;
     }
     $('report').hidden = true; document.body.classList.remove('night');
-    for (const c of cats) view.scene.remove(c.m);
-    cats = [];
+    parkCats();
     nextMorning(); reshape(); save(); drawTop(); drawPanel();
   }
 };
@@ -708,8 +731,7 @@ const act = {
 function start(what, own = {}) {
   const id = what === 'saved' ? state.slot || ui.last || saves()[0]?.id : typeof what === 'string' ? what : null, d = id && readSave(id);
   if (typeof what === 'string' && !d) return toast('That resort can’t be read.');
-  for (const c of cats) view.scene.remove(c.m);
-  cats = []; ui.pick = null; ui.lens = null; forget(); paintLens(null); drawLegend(); $('report').hidden = true;
+  parkCats(); ui.pick = null; ui.lens = null; forget(); paintLens(null); drawLegend(); $('report').hidden = true;
   if (d) loadSaved(d); else if (what !== undefined) { loadResort(what); Object.assign(state, { name: ['Granite Ridge', 'Season four', 'Season ten'][what] }, own.free ? { ...own, stage: 3, cash: 1e9 } : own); } else Object.assign(state, { waiting: true, guide: { step: 0, trails: 0, own: true } });
   state.slot = id || newId(); ui.last = null; ui.menu = null;
   document.body.classList.remove('intro', 'panel', 'night');
@@ -755,7 +777,7 @@ async function boot() {
   view.timer = new T.Timer();
   ui.tool = 'look'; ui.speed = 1;
   setupMenu({ start, flyTo });
-  view.preview = () => { crowd.list.length = 0; for (const c of cats) view.scene.remove(c.m); cats = []; $('report').hidden = true; document.body.classList.remove('night'); showEvent(); };
+  view.preview = () => { crowd.list.length = 0; parkCats(); $('report').hidden = true; document.body.classList.remove('night'); showEvent(); };
   // Your latest resort is the picture behind the menu. The finished sample stands in until you have one.
   const last = saves()[0], d = last && readSave(last.id);
   try { if (!d) throw 0; loadSaved(d); } catch { loadResort(RESORTS.length - 1); }

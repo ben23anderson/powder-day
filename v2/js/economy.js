@@ -119,7 +119,7 @@ export function closeDay() {
   t.events = show ? show.pay + show.gate : 0;
   t.lights = lit * LIGHTS.run;
   t.claims = patrol.left * 2500;
-  t.grooming = km * 500 + catCount() * CAT.run + openTrails().reduce((s, r) => s + r.feats.reduce((n, f) => n + featUpkeep(f), 0), 0);
+  t.grooming = (t.midday || 0) + km * 500 + catCount() * CAT.run + openTrails().reduce((s, r) => s + r.feats.reduce((n, f) => n + featUpkeep(f), 0), 0);
   t.snow = state.snowmaking ? 900 + openTrails().reduce((s, r) => s + r.length, 0) * 1.1 : 0;
   t.interest = state.debt * 0.0012;
   t.rooms = rooms() * clamp(0.3 + state.reputation / 150, 0, 0.96) * [90, 120, 170, 240][state.stage];
@@ -164,7 +164,7 @@ const FIX = {
   line: (l) => (LIFTS[l.type].swift && state.stage ? 'Make it high-speed, add seats, or build another lift nearby.' : 'Build another lift nearby, or open more runs from other lifts.'),
   seats: () => 'Build another lodge or restaurant close by.', learn: () => 'Run a magic carpet up a short, gentle slope near the base, with an easy trail beside it.', food: () => 'Put a lodge where runs end or a lift tops out, so guests pass it on their way. The Food view shows which runs are too far.',
   rough: () => 'Buy a snowcat, or build a shed within reach. The grooming view shows what gets covered.', hurt: () => 'Put a patrol hut within reach of this run. Big park features need more than one.',
-  hard: () => 'Give this lift an easier run down, or widen and bend this one so it’s gentler.', worn: () => 'Groom it, make snow, or open another run to share the load.',
+  hard: () => 'Give this lift an easier run down, or widen and bend this one so it’s gentler.', worn: () => 'Select it and send a snowcat out at midday, make snow, or open another run to share the load.',
   packed: () => 'Widen it, or cut a second run from the same lift.', walk: () => 'Place a ski rack closer to the door.', rack: () => 'Place a ski rack nearby.', crash: () => 'Open the park builder and check that feature’s landing.'
 };
 export function reasons() {

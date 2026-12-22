@@ -6,7 +6,7 @@ import { state, ropeAt, liftsNear } from './resort.js';
 import { ridePark } from './park.js';
 import { wayTo, doorOf, lineEnd, findRack, racks } from './paths.js';
 import { ridePrice, tramPrice, tramPull } from './economy.js';
-import { skiable, loading, nightOn, closing, DUSK, patrol, clearPatrol, callPatrol, stepPatrol, parkCover } from './ops.js';
+import { skiable, loading, nightOn, closing, DUSK, patrol, clearPatrol, callPatrol, stepPatrol, parkCover, room, catAt, stepDayCats, clearDayCats } from './ops.js';
 import { stepEvent, finished, perk, held, reserved, athletes, standsFor, live } from './events.js';
 import { NAMES_OF_RIDERS, LIFTS, specOf, PLAZA } from './data.js';
 import { FLEET, SKIS, JACKET_COLORS } from './models.js';
@@ -31,7 +31,7 @@ const mood = (s, d, why, topic, item) => {
 
 export function clearCrowd() {
   Object.assign(crowd, { notes: {}, list: [], due: 0, joined: 0, scores: [], lineTime: 0, rides: 0, skied: 0, sampled: 0 });
-  clearHeat(); clearPatrol();
+  clearHeat(); clearPatrol(); clearDayCats();
   for (const l of state.lifts) { l.queue = []; l.chairs.forEach((c) => { c.riders = []; }); }
   for (const t of state.trails) { t.count = 0; t.hurt = 0; t.tally = { clean: 0, sketchy: 0, crash: 0 }; }
   for (const b of state.buildings) b.inside = b.served = 0;
@@ -218,7 +218,7 @@ function unload(s, l) {
     else if (!state.lifts.some((q) => q.type === 'carpet' && q.open)) mood(s, -3, 'I’d rather learn on a carpet than a chair.', 'learn', l);
   }
   if (maybeEat(s)) { s.after = l; return; }
-  const t = pickBy(runs, (r) => fit(s, r) * (hungry(s) ? lure(r.meal[l.entry.get(r) || 0]) : 1) / (1 + r.count * 260 / (r.length * r.width)));
+  const t = pickBy(runs, (r) => fit(s, r) * (hungry(s) ? lure(r.meal[l.entry.get(r) || 0]) : 1) / (1 + r.count * 260 / (r.length * room(r))));
   const at = l.entry.get(t) || 0;
   moveTo(s, ...t.line[at], 11, () => startRun(s, t, at, true), t);
 }
@@ -235,7 +235,7 @@ function finishRun(s) {
     return toLift(s);
   }
   t.count--; crowd.skied++;
-  if (t.count * 300 > t.length * t.width) mood(s, -2, `${t.name} is packed.`, 'packed', t);
+  if (t.count * 300 > t.length * room(t)) mood(s, -2, `${t.name} is packed.`, 'packed', t);
   if (t.into && t.into.trail.open) return startRun(s, t.into.trail, Math.max(1, t.into.at));
   const on = t.crest ? usable(t.crest).filter((q) => q !== t) : [];
   if (on.length) { const r = pickBy(on, (q) => fit(s, q)); return startRun(s, r, t.crest.entry.get(r) || 0, true); }
@@ -249,7 +249,7 @@ function finishRun(s) {
 function ski(s, dt) {
   const t = s.trail, last = t.line.length - 1, i = Math.min(s.at, last - 1);
   const grade = clamp((t.y[i] - t.y[i + 1]) / (t.step[i + 1] || 6), 0, 1);
-  const v = (10 + grade * 30 + s.skill * 3) * s.pace * (s.racer && !s.racer.torch && !t.feats.length ? s.racer.fast : 1) / (1 + Math.min(0.7, t.count * 260 / (t.length * t.width)));
+  const v = (10 + grade * 30 + s.skill * 3) * s.pace * (s.racer && !s.racer.torch && !t.feats.length ? s.racer.fast : 1) / (1 + Math.min(0.7, t.count * 260 / (t.length * room(t))));
   s.phase += dt * v / (s.skill === 0 ? 15 : s.skill === 1 ? 12 : 8.5);
   s.part += v * dt;
   while (s.at < last && s.part >= t.step[s.at + 1]) {
@@ -263,7 +263,7 @@ function ski(s, dt) {
   }
   if (s.at >= last) return finishRun(s);
   const [ax, az] = t.line[s.at], [bx, bz] = t.line[s.at + 1], len = t.step[s.at + 1] || 1, k = s.part / len, dx = (bx - ax) / len, dz = (bz - az) / len;
-  const swing = (t.width / 2 - 5) * (s.skill === 2 ? 0.5 : 0.85), lane = Math.sin(s.id * 2.4) * (t.width / 2 - 4 - swing * 0.6);
+  const cat = catAt(t), half = room(t) / 2, swing = (half - 5) * (s.skill === 2 ? 0.5 : 0.85), lane = Math.sin(s.id * 2.4) * (half - 4 - swing * 0.6) - (cat ? cat.side * half : 0) * 2;       // around the snowcat
   const park = t.feats.length ? ridePark(s, t, t.dist[s.at] + s.part, rnd, (h) => landed(s, t, h)) : null;
   if (park) s.off = lerp(s.off, park.off, Math.min(1, dt * (park.quick ? 12 : 3.5)));
   else s.off = lerp(s.off, Math.sin(s.phase) * swing * 0.7 + lane * 0.5, Math.min(1, dt * 2.2));
@@ -364,7 +364,7 @@ export function stepCrowd(dt, priceMood) {
   for (const s of crowd.list) if (s.rack) { s.rack.used++; if (s.off_) s.rack.held++; }
   while (crowd.due >= 1 && crowd.list.length < FLEET) { arrive(priceMood); crowd.due--; }
   for (const l of state.lifts) runLift(l, dt);
-  stepPatrol(dt, treated);
+  stepPatrol(dt, treated); stepDayCats(dt);
   if (stepEvent(launch, crowd.list.some((s) => s.racer))) letOut();
   for (const s of crowd.list) {
     if (s.mode === 'ski') ski(s, dt);

@@ -4,10 +4,10 @@ import { crowd, onHill, averageMood, lineWait, FIG } from './skiers.js';
 import { fairPrice, ridePrice, fairTram, tramPrice, roomFor, demand, goals, loanLimit, parkingCap, rooms, COSTS, DAY_SPEED, reasons } from './economy.js';
 import { STYLES } from './buildings.js';
 import { GROUPS, spec, specOf, LIFTS, BUILDINGS, LEVELS, STAGES } from './data.js';
-import { LENSES, conditionName } from './lenses.js';
+import { LENSES, condition, conditionName } from './lenses.js';
 import { planMeals, broughtBy } from './meals.js';
 import { liftPrice, lightPrice } from './edit.js';
-import { CAT, catCount, catWork, groomPlan, groomedShare, nightOn, patrol, patrolShare, patrolled, parkCover } from './ops.js';
+import { CAT, catCount, catWork, catFor, dayPrice, dayMinutes, groomPlan, groomedShare, nightOn, patrol, patrolShare, patrolled, parkCover } from './ops.js';
 import { nextLine, eventsPage, starsHtml, seasonHtml, eventResult, tomorrowHtml } from './season-ui.js';
 import { stars, held, SEASON, EVENTS, planned, standsFor } from './events.js';
 import { FEATS, sizeText, featPrice, featText, featUpkeep, sideView, signOf } from './park.js';
@@ -42,13 +42,22 @@ export function drawSpeed() {
 
 export const lineText = (l) => { const w = lineWait(l) * DAY_SPEED * 60; return !l.open ? 'closed' : held(l) ? 'stopped for now' : w < 1 ? 'no line' : `${Math.round(w)} min line`; };
 
+/** @private Runs skied down to ice, and a snowcat for each. */
+function wornHtml() {
+  const runs = openTrails().filter((t) => condition(t) === 3 || catFor(t));
+  if (!runs.length || state.night) return '';
+  return `<h3>Skied off</h3><p>A snowcat can fix a run while guests ski, but it takes up half the width. Close the run first and it works faster.</p>${runs.map((t) => { const c = catFor(t); return `<div class="row plain"><button class="go" data-do="look" data-k="trails" data-v="${state.trails.indexOf(t)}">${t.name}<small>${c ? catText(c) : `About ${dayMinutes(t)} minutes, ${money(dayPrice(t))}`}</small></button>${c ? '' : `<button class="pill on" data-do="groomNow" data-v="${state.trails.indexOf(t)}">Groom now</button>`}</div>`; }).join('')}`;
+}
+/** @private */
+const catText = (c) => (c.step === 'out' ? 'Snowcat on its way' : `Grooming, ${Math.round(c.u * 100)}% done`);
+
 /** @private Grooming, patrol and night skiing at a glance, each with what to do next. */
 function crewsHtml() {
   const plan = groomPlan(), cats = catCount(), share = groomedShare(), safe = patrolShare(), lit = openTrails().filter((t) => t.lit).length;
   const bar = (v) => `<div class="bar"><i style="width:${Math.round(v * 100)}%"></i></div>`;
   const wait = patrol.waits.length ? `, reached in about ${Math.max(1, Math.round(patrol.waits.reduce((a, b) => a + b, 0) / patrol.waits.length * DAY_SPEED * 60))} min` : '';
   const risky = openTrails().filter((t) => { const c = parkCover(t); return c.have < c.need; });
-  return `<div class="goal"><div><span>Groomed last night</span><span>${Math.round(share * 100)}%</span></div>${bar(share)}
+  return `<div class="goal"><div><span>Groomed runs</span><span>${Math.round(share * 100)}%</span></div>${bar(share)}
     <p>${cats ? `Tonight ${cats} snowcat${cats > 1 ? 's' : ''} will groom ${miles(plan.done)} of ${miles(plan.wanted)} mi.` : 'You have no snowcats. Build a snowcat shed, then buy one.'}${cats && plan.missed.size ? ` ${plan.missed.size} run${plan.missed.size > 1 ? 's' : ''} will be missed.` : ''}</p></div>
     <div class="goal"><div><span>Within reach of patrol</span><span>${Math.round(safe * 100)}%</span></div>${bar(safe)}
     <p>${patrol.hurt ? `${patrol.hurt} hurt today${wait}.${patrol.left ? ` Nobody came for ${patrol.left}.` : ''}` : 'Nobody hurt so far today.'}${risky.length ? ` The park on ${risky[0].name} needs more patrollers in reach.` : ''}</p></div>
@@ -60,7 +69,7 @@ const PAGES = {
     const dead = state.trails.filter((t) => t.dead).length;
     return `<h2>${openTrails().length} of ${state.trails.length} trails open</h2>
     <p>${Math.round(state.base)} in base, ${Math.round(state.fresh)} in of new snow. ${SKY[state.tomorrow]} tomorrow.${dead ? ` ${dead} trail${dead > 1 ? 's lead' : ' leads'} nowhere yet.` : ''}</p>
-    ${crewsHtml()}
+    ${wornHtml()}${crewsHtml()}
     <h3>Lifts</h3>${state.lifts.map((l, i) => `<div class="row plain"><button class="go" data-do="look" data-k="lifts" data-v="${i}">${l.name}<small>${LIFTS[l.type].name}, ${leadsOn(l) ? lineText(l) : 'no run from the top'}${l.event ? ', event only' : ''}</small></button><button class="pill ${l.open ? 'on' : 'shut'}" data-do="toggle" data-k="lifts" data-v="${i}">${l.open ? 'Open' : 'Closed'}</button></div>`).join('')}
     <h3>Trails</h3>${state.trails.map((t, i) => `<div class="row"><span class="sign" style="color:${LEVELS[t.level].color}" title="${LEVELS[t.level].name}">${LEVELS[t.level].sign}</span><button class="go" data-do="look" data-k="trails" data-v="${i}">${t.name}<small>${t.dead ? 'Doesn’t reach a lift' : `${LEVELS[t.level].name}, ${feet(t.length)}${t.lit ? ', lit' : ''}`}</small></button><span class="btns"><button class="pill ${t.groom ? 'on' : ''}" data-do="groom" data-v="${i}" aria-pressed="${t.groom}">${t.groom ? 'Groomed' : 'Natural'}</button><button class="pill ${t.open ? 'on' : 'shut'}" data-do="toggle" data-k="trails" data-v="${i}">${t.open ? 'Open' : 'Closed'}</button></span></div>`).join('')}`;
   },
@@ -275,12 +284,13 @@ function pickHtml({ kind, item }) {
     if (ui.styles) acts.splice(0, acts.length - 1, '<button data-do="styleAll">Use on every building</button>');
   } else {
     facts = kind === 'lifts' ? `${lineText(item)[0].toUpperCase() + lineText(item).slice(1)}. ${feet(item.len)} long, ${feet(item.drop)} of vertical.${leadsOn(item) ? '' : ' Nobody will ride it until an open run passes its top and leads back to a lift.'}${item.event ? ` Kept for the ${EVENTS[planned()?.key]?.name || 'event'}: guests can’t ride while it’s on.` : ''}`
-      : `${LEVELS[item.level].sign} ${LEVELS[item.level].name}, ${Math.round(item.steep * 100)}% at its steepest. ${conditionName(item)}, ${(item.count * FIG).toLocaleString('en-US')} people on it now.${item.dead ? ' It doesn’t reach a lift.' : ''}${kind === 'trails' ? ` ${Math.round(patrolled(item) * 100)}% patrolled.${item.groom ? ` ${groomPlan().missed.get(item) || ''}` : ''}${mealText(item)}` : ''}`;
+      : `${LEVELS[item.level].sign} ${LEVELS[item.level].name}, ${Math.round(item.steep * 100)}% at its steepest. ${conditionName(item)}, ${(item.count * FIG).toLocaleString('en-US')} people on it now.${item.dead ? ' It doesn’t reach a lift.' : ''}${kind === 'trails' ? ` ${Math.round(patrolled(item) * 100)}% patrolled.${item.groom ? ` ${groomPlan().missed.get(item) || ''}` : ''}${mealText(item)}${catFor(item) ? ` ${catText(catFor(item))}.` : ''}` : ''}`;
     const now = kind === 'lifts' ? item.type : item.width, price = (k) => liftPrice(k, item.x0, item.z0, item.x1, item.z1) - liftPrice(item.type, item.x0, item.z0, item.x1, item.z1);
     const list = kind === 'lifts' ? liftKinds(item.type).filter(([, d]) => !d.surface || item.len <= d.max).map(([k, d]) => [k, d.name, d.stage > state.stage ? `Unlocks at ${STAGES[d.stage].name}` : k === now ? `${d.seats} seat${d.seats > 1 ? 's' : ''}` : `${price(k) > 0 ? '+' : ''}${money(price(k))}`, d.stage > state.stage])
       : [[26, 'Narrow'], [36, 'Standard'], [48, 'Boulevard']].map(([k, n]) => { const d = (k - item.width) * item.line.length * 6; return [k, n, Math.abs(d) < 1 ? `${k} m wide` : `${d > 0 ? '+' : ''}${money(d)}`]; });
     chips = `<div class="kinds slim">${list.map(([k, n, note, shut]) => `<button data-do="upgrade" data-v="${k}" class="${k === now ? 'on' : ''}" ${shut || k === now ? 'disabled' : ''}>${n}<small>${note}</small></button>`).join('')}</div>`;
     if (kind === 'trails') acts.push(`<button class="main" data-do="park">${item.feats.length ? `Park: ${item.park.word}` : 'Build a park here'}</button>`);
+    if (kind === 'trails' && !item.dead && condition(item) > 1 && !catFor(item) && !state.night) acts.push(`<button data-do="groomNow">Groom now, ${money(dayPrice(item))}</button>`);
     if (kind === 'lifts') chips += gripHtml(item.type, price);
     if (ui.bend != null) acts.push('<button class="main" data-do="removeBend">Remove this bend</button>');
     acts.push(`<button data-do="pickOpen" class="${item.open ? 'on' : ''}">${item.open ? 'Open' : 'Closed'}</button>`);

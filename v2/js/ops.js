@@ -43,6 +43,59 @@ export function groomTonight() {
   return plan.done;
 }
 
+// ------------------------------------------------------------ grooming in the daytime
+// A cat works one half of the run going out and the other half coming back, so guests share what's left.
+export const dayCats = [];           // { t, b, step, x, z, yaw, u, side, wear, price }
+export const freshRuns = [];         // finished, and waiting for main to say so
+export function clearDayCats() { dayCats.length = freshRuns.length = 0; }
+export const catFor = (t) => dayCats.find((c) => c.t === t && c.step !== 'back');
+export const catAt = (t) => dayCats.find((c) => c.t === t && c.step === 'work');
+// The width guests can use right now.
+export const room = (t) => t.width * (catAt(t) ? 0.5 : 1);
+export const dayPrice = (t) => Math.round((150 + catWork(t)) / 50) * 50;       // about twice the night rate
+const DAY_CAT = 18;                  // metres a second while it works, and more with nobody in the way
+const pace = (t) => DAY_CAT * (t.open ? 1 : 1.6);
+export const dayMinutes = (t) => Math.max(5, Math.round(t.length * 2 / pace(t) / 2 / 5) * 5);   // a second is half a minute on the clock
+
+// Why a cat can't go out to a run now, or '' if it can.
+export function dayProblem(t) {
+  const near = crews('shed').filter((b) => t.line.some((p) => inReach(b, p[0], p[1])));
+  if (roped(t)) return `${t.name} is roped off for the event.`;
+  if (state.hour > closing() - 1.5) return 'It’s too close to closing. The snowcats go out tonight.';
+  if (!near.length) return 'No snowcat shed reaches this run.';
+  if (!near.some((b) => b.cats)) return 'The shed in reach has no snowcats.';
+  return near.some(spare) ? '' : 'Every snowcat in reach is already out.';
+}
+const spare = (b) => (b.cats || 0) > dayCats.filter((c) => c.b === b).length;
+export function groomNow(t) {
+  const why = dayProblem(t);
+  if (why) return why;
+  const b = crews('shed').find((q) => spare(q) && t.line.some((p) => inReach(q, p[0], p[1]))), last = t.line.length - 1, from = (i) => Math.hypot(t.line[i][0] - b.x, t.line[i][1] - b.z);
+  dayCats.push({ t, b, step: 'out', x: b.x, z: b.z, yaw: 0, up: from(last) < from(0), u: 0, side: 1, wear: t.passes || 0, price: dayPrice(t) });
+  return '';
+}
+export function stepDayCats(dt) {
+  for (const c of [...dayCats]) {
+    const { t, b } = c;
+    if (!state.buildings.includes(b) || dayCats.filter((q) => q.b === b).indexOf(c) >= (b.cats || 0)) { dayCats.splice(dayCats.indexOf(c), 1); continue; }
+    if (c.step !== 'back' && (!state.trails.includes(t) || roped(t))) c.step = 'back';
+    if (c.step === 'out') { const [x, z] = t.line[c.up ? t.line.length - 1 : 0]; if (head(c, x, z, 26 * dt)) c.step = 'work'; }
+    else if (c.step === 'work') {
+      const go = Math.min(1 - c.u, dt * pace(t) / (t.length * 2));
+      c.u += go; c.side = c.u < 0.5 ? 1 : -1;
+      t.passes = Math.max(0, (t.passes || 0) - c.wear * go);
+      state.today.grooming += c.price * go; state.today.midday = (state.today.midday || 0) + c.price * go;
+      // Along the run and back again, starting from the end closest to the shed.
+      const leg = c.u < 0.5 ? c.u * 2 : 2 - c.u * 2, far = (c.up ? 1 - leg : leg) * t.length, last = t.line.length - 1;
+      let i = t.dist.findIndex((d) => d > far) - 1;
+      if (i < 0) i = last - 1;
+      const [ax, az] = t.line[i], [bx, bz] = t.line[i + 1], l = t.step[i + 1] || 1, k = Math.min(1, (far - t.dist[i]) / l), dx = (bx - ax) / l, dz = (bz - az) / l, off = c.side * t.width / 4, down = (c.u < 0.5) !== c.up ? 1 : -1;
+      c.x = ax + (bx - ax) * k + dz * off; c.z = az + (bz - az) * k - dx * off; c.yaw = Math.atan2(dx * down, dz * down);
+      if (c.u >= 1 - 1e-9) { t.smooth = true; freshRuns.push(t); c.step = 'back'; }
+    } else if (head(c, b.x, b.z, 26 * dt)) dayCats.splice(dayCats.indexOf(c), 1);
+  }
+}
+
 // ------------------------------------------------------------ night skiing
 export const DUSK = 15.6;            // lifts without a lit run stop loading
 const LAST_RIDE = 20;

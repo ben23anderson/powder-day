@@ -1,6 +1,6 @@
 // The panels: top bar, resort pages, the tray for building, selecting and views, and the evening report.
 import { state, openTrails, countOf } from './resort.js';
-import { crowd, onHill, averageMood, FIG } from './skiers.js';
+import { crowd, onHill, averageMood, lineWait, FIG } from './skiers.js';
 import { fairPrice, demand, goals, loanLimit, parkingCap, COSTS, DAY_SPEED, reasons } from './economy.js';
 import { LIFTS, BUILDINGS, LEVELS, STAGES } from './data.js';
 import { LENSES, conditionName, FOOD_REACH } from './lenses.js';
@@ -13,7 +13,7 @@ export const ui = { tab: 'mountain', speed: 1, labels: 'all', lens: null, pick: 
 export const money = (v) => (v < 0 ? '−' : '') + '$' + (Math.abs(v) >= 1e6 ? (Math.abs(v) / 1e6).toFixed(2) + 'M' : Math.round(Math.abs(v)).toLocaleString('en-US'));
 const feet = (m) => Math.round(m * 3.281).toLocaleString('en-US') + ' ft';
 const SKY = { clear: 'Clear', cloud: 'Cloudy', snow: 'Snowing' };
-const NAMES = { tickets: 'Lift tickets', food: 'Food and drink', lessons: 'Lessons and rentals', rooms: 'Hotel rooms', lifts: 'Running lifts', staff: 'Staff', grooming: 'Grooming', snow: 'Snowmaking', upkeep: 'Buildings', interest: 'Loan interest' };
+const NAMES = { tickets: 'Lift rides', food: 'Food and drink', lessons: 'Lessons and rentals', rooms: 'Hotel rooms', lifts: 'Running lifts', staff: 'Staff', grooming: 'Grooming', snow: 'Snowmaking', upkeep: 'Buildings', interest: 'Loan interest' };
 
 export function clockText(h) { const m = Math.floor((h % 1) * 60); return `${((Math.floor(h) + 11) % 12) + 1}:${String(m - m % 5).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; }
 
@@ -30,7 +30,7 @@ export function drawSpeed() {
   $('speed').innerHTML = [[0, 'Ⅱ', 'Pause'], [1, '1×', 'Normal'], [3, '3×', 'Fast'], [8, '8×', 'Fastest']].map(([v, t, n]) => `<button data-do="speed" data-v="${v}" aria-label="${n}" class="${ui.speed === v ? 'on' : ''}">${t}</button>`).join('');
 }
 
-export const lineText = (l) => { const w = l.queue.length / LIFTS[l.type].seats * LIFTS[l.type].gap / LIFTS[l.type].speed * DAY_SPEED * 60; return !l.open ? 'closed' : w < 1 ? 'no line' : `${Math.round(w)} min line`; };
+export const lineText = (l) => { const w = lineWait(l) * DAY_SPEED * 60; return !l.open ? 'closed' : w < 1 ? 'no line' : `${Math.round(w)} min line`; };
 
 const PAGES = {
   mountain() {
@@ -43,8 +43,9 @@ const PAGES = {
   money() {
     const fair = fairPrice(), t = state.today, l = state.last, net = (d) => Object.keys(NAMES).reduce((s, k) => s + (COSTS.includes(k) ? -d[k] : d[k]), 0);
     const step = [50000, 100000, 250000, 500000][state.stage];
-    return `<div class="price"><h2>Day ticket</h2><b id="priceNow">$${state.price}</b></div>
-    <input type="range" id="price" min="10" max="${Math.max(80, Math.round(fair * 1.9))}" value="${state.price}" aria-label="Day ticket price">
+    return `<div class="price"><h2>Lift ride</h2><b id="priceNow">$${state.price.toFixed(2)}</b></div>
+    <input type="range" id="price" min="1" step="0.25" max="${Math.max(12, Math.round(fair * 1.9))}" value="${state.price}" aria-label="Price of a lift ride">
+    <p>You earn on every ride, and happy guests pay a little more. Shorter lines mean more rides. Carpets and rope tows charge a quarter of that.</p>
     <p id="priceNote">${priceNote()}</p>
     <h3>Profit and loss</h3>
     <table><thead><tr><th></th><th>Today</th><th>${l ? 'Yesterday' : ''}</th></tr></thead><tbody>${Object.entries(NAMES).filter(([k]) => t[k] > 0 || l?.[k] > 0).map(([k, n]) => `<tr><td>${n}</td><td class="${COSTS.includes(k) ? 'neg' : ''}">${COSTS.includes(k) ? money(-t[k]) : money(t[k])}</td><td class="${COSTS.includes(k) ? 'neg' : ''}">${l ? (COSTS.includes(k) ? money(-l[k]) : money(l[k])) : ''}</td></tr>`).join('')}
@@ -68,7 +69,7 @@ const PAGES = {
 
 export function priceNote() {
   const fair = fairPrice(), r = state.price / fair, date = new Date(state.date.getTime() + 864e5);
-  return `Guests think a day here is worth about $${fair}. ${r > 1.15 ? 'You’re charging more, and they notice.' : r < 0.8 ? 'You’re a bargain.' : 'Your price feels fair.'} Expect ${demand(state.price, state.tomorrow, date).toLocaleString('en-US')} guests tomorrow.${state.price !== state.sold ? ` Today’s guests paid $${state.sold}.` : ''}`;
+  return `Guests think a ride here is worth about $${fair.toFixed(2)}. ${r > 1.15 ? 'You’re charging more, and they notice.' : r < 0.8 ? 'You’re a bargain.' : 'Your price feels fair.'} Expect ${demand(state.price, state.tomorrow, date).toLocaleString('en-US')} guests tomorrow.${state.price !== state.sold ? ` Today’s rides stay at $${state.sold.toFixed(2)}.` : ''}`;
 }
 
 /** @private One thing guests feel strongly about, with a way to go and look at it. */
@@ -114,16 +115,29 @@ export function drawTray(tip) {
   if (ui.tool === 'park') drawParkFigures();
 }
 
+/** @private The lifts to choose from. Chairs come in two speeds, so only the speed in use is listed. */
+function liftKinds(now) {
+  const swift = !!LIFTS[now].slow;
+  return Object.entries(LIFTS).filter(([, d]) => (swift ? !d.swift : !d.slow));
+}
+/** @private The high-speed switch for a chair. `price` is given for a lift that's already built. */
+function gripHtml(type, price) {
+  const d = LIFTS[type], to = d.swift || d.slow;
+  if (!to) return '';
+  const shut = LIFTS[to].stage > state.stage, cost = price ? `, ${price(to) > 0 ? '+' : ''}${money(price(to))}` : '';
+  return `<div class="acts"><button data-do="grip" class="${d.slow ? 'on' : ''}" aria-pressed="${!!d.slow}" ${shut ? 'disabled' : ''}>${shut ? `High-speed chairs unlock at ${STAGES[LIFTS[to].stage].name}` : d.slow ? `High-speed is on${price ? `. Switch to fixed-grip${cost}` : ''}` : `Make it high-speed${cost}`}</button></div>`;
+}
+
 /** @private */
 function buildHtml(tip) {
-  const kinds = ui.tool === 'lift' ? Object.entries(LIFTS).map(([k, d]) => [k, d.name, `${money(d.cost)} + ${money(d.perM)}/m`, d.stage])
+  const kinds = ui.tool === 'lift' ? liftKinds(ui.kind).map(([k, d]) => [k, d.name, `${money(d.cost)} + ${money(d.perM)}/m${d.note ? `. ${d.note}` : ''}`, d.stage])
     : ui.tool === 'building' ? Object.entries(BUILDINGS).map(([k, d]) => [k, d.name, `${money(d.cost)}. ${d.note}`, d.stage])
       : ui.tool === 'trail' ? [[26, 'Narrow', '26 m wide'], [36, 'Standard', '36 m wide'], [48, 'Boulevard', '48 m wide']] : [];
   const turn = ui.tool === 'building';
   // Once a lift or trail is under way the choices fold away so they don't cover the hill.
   return `${tip.placing ? '' : `<div class="kinds">${kinds.map(([k, n, note, st]) => `<button data-do="kind" data-v="${k}" class="${String(ui.kind) === String(k) ? 'on' : ''}" ${st > state.stage ? 'disabled' : ''}>${n}<small>${st > state.stage ? `Unlocks at ${STAGES[st].name}` : note}</small></button>`).join('')}</div>`}
   <p id="tip" class="facts ${tip.bad ? 'bad' : ''}" style="margin-top:8px">${tip.text}</p>
-  <div class="acts">${turn ? '<button data-do="turn" data-v="1">Turn left</button><button data-do="turn" data-v="-1">Turn right</button>' : ''}${tip.placing ? '<button data-do="back">Undo point</button>' : ''}<button data-do="cancel">Cancel</button>${tip.ok ? `<button class="main" data-do="confirm" ${tip.bad ? 'disabled' : ''}>${tip.ok}</button>` : ''}</div>`;
+  ${ui.tool === 'lift' && !tip.placing ? gripHtml(ui.kind) : ''}<div class="acts">${turn ? '<button data-do="turn" data-v="1">Turn left</button><button data-do="turn" data-v="-1">Turn right</button>' : ''}${tip.placing ? '<button data-do="back">Undo point</button>' : ''}<button data-do="cancel">Cancel</button>${tip.ok ? `<button class="main" data-do="confirm" ${tip.bad ? 'disabled' : ''}>${tip.ok}</button>` : ''}</div>`;
 }
 
 /** @private */
@@ -184,10 +198,11 @@ function pickHtml({ kind, item }) {
     facts = kind === 'lifts' ? `${lineText(item)[0].toUpperCase() + lineText(item).slice(1)}. ${feet(item.len)} long, ${feet(item.drop)} of vertical.`
       : `${LEVELS[item.level].sign} ${LEVELS[item.level].name}, ${Math.round(item.steep * 100)}% at its steepest. ${conditionName(item)}, ${(item.count * FIG).toLocaleString('en-US')} people on it now.${item.dead ? ' It doesn’t reach a lift.' : ''}`;
     const now = kind === 'lifts' ? item.type : item.width, price = (k) => liftPrice(k, item.x0, item.z0, item.x1, item.z1) - liftPrice(item.type, item.x0, item.z0, item.x1, item.z1);
-    const list = kind === 'lifts' ? Object.entries(LIFTS).map(([k, d]) => [k, d.name, d.stage > state.stage ? `Unlocks at ${STAGES[d.stage].name}` : k === now ? `${d.seats} seats` : `${price(k) > 0 ? '+' : ''}${money(price(k))}`, d.stage > state.stage])
+    const list = kind === 'lifts' ? liftKinds(item.type).filter(([, d]) => !d.surface || item.len <= d.max).map(([k, d]) => [k, d.name, d.stage > state.stage ? `Unlocks at ${STAGES[d.stage].name}` : k === now ? `${d.seats} seats` : `${price(k) > 0 ? '+' : ''}${money(price(k))}`, d.stage > state.stage])
       : [[26, 'Narrow'], [36, 'Standard'], [48, 'Boulevard']].map(([k, n]) => { const d = (k - item.width) * item.line.length * 6; return [k, n, Math.abs(d) < 1 ? `${k} m wide` : `${d > 0 ? '+' : ''}${money(d)}`]; });
     chips = `<div class="kinds slim">${list.map(([k, n, note, shut]) => `<button data-do="upgrade" data-v="${k}" class="${k === now ? 'on' : ''}" ${shut || k === now ? 'disabled' : ''}>${n}<small>${note}</small></button>`).join('')}</div>`;
     if (kind === 'trails') acts.push(`<button class="main" data-do="park">${item.feats.length ? `Park: ${item.park.word}` : 'Build a park here'}</button>`);
+    if (kind === 'lifts') chips += gripHtml(item.type, price);
     if (ui.bend != null) acts.push('<button class="main" data-do="removeBend">Remove this bend</button>');
     acts.push(`<button data-do="pickOpen" class="${item.open ? 'on' : ''}">${item.open ? 'Open' : 'Closed'}</button>`);
     if (kind === 'trails') acts.push(`<button data-do="pickGroom" class="${item.groom ? 'on' : ''}">${item.groom ? 'Groomed nightly' : 'Left natural'}</button>`);

@@ -98,8 +98,10 @@ export function siteProblem(type, x, z, self) {
   const t = state.trails.find((q) => q.line.some((p) => Math.hypot(p[0] - x, p[1] - z) < q.width / 2 + r * 0.6));
   return t ? `That would block ${t.name}.` : '';
 }
-export function liftProblem(a, b) {
-  return Math.hypot(a.x - b.x, a.z - b.z) < 150 ? 'Too short to be worth a lift.' : Math.abs(heightAt(a.x, a.z) - heightAt(b.x, b.z)) < 25 ? 'That’s almost flat. Reach higher.' : '';
+export function liftProblem(a, b, type) {
+  const def = LIFTS[type], long = Math.hypot(a.x - b.x, a.z - b.z), rise = Math.abs(heightAt(a.x, a.z) - heightAt(b.x, b.z));
+  if (def.surface) return long < 50 ? 'Too short to be worth a lift.' : long > def.max ? `Too long. A ${def.name.toLowerCase()} can only reach ${Math.round(def.max * 3.281)} ft.` : rise < 4 ? 'That’s almost flat. Reach higher.' : '';
+  return long < 150 ? 'Too short to be worth a lift.' : rise < 25 ? 'That’s almost flat. Reach higher.' : '';
 }
 // How a line of points would ski: its rating, price, and whether people can get down it.
 export function trailFacts(pts, width, self) {
@@ -233,7 +235,7 @@ function drag(p) {
       if (Math.hypot(q[0] - item['x' + end], q[1] - item['z' + end]) > (g.i ? 45 : 60)) return [];
       return [{ t, pts: t.pts.map((c, n) => (n === i ? [c[0] + dx, c[1] + dz] : c.slice())) }];
     });
-    draft.bad = liftProblem({ x: l.x0, z: l.z0 }, { x: l.x1, z: l.z1 }) || (heightAt(l.x0, l.z0) > heightAt(l.x1, l.z1) ? 'The top station has to be higher.' : '');
+    draft.bad = liftProblem({ x: l.x0, z: l.z0 }, { x: l.x1, z: l.z1 }, item.type) || (heightAt(l.x0, l.z0) > heightAt(l.x1, l.z1) ? 'The top station has to be higher.' : '');
     out.add(ribbon(curve([[l.x0, l.z0], [l.x1, l.z1]]), 6, () => (draft.bad ? '#d93f12' : '#123f36')));
     price = liftPrice(item.type, l.x0, l.z0, l.x1, l.z1) - liftPrice(item.type, item.x0, item.z0, item.x1, item.z1);
     for (const c of draft.carry) { const f = trailFacts(c.pts, c.t.width, c.t); out.add(trailRibbon(f, c.t.width * 0.6)); price += f.price - trailPrice(curve(c.t.pts), c.t.width); if (f.bad) draft.bad ||= `${c.t.name} would have to run uphill.`; }

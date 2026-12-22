@@ -37,7 +37,7 @@ export function clearCrowd() {
 function arrive(priceMood) {
   const lots = state.buildings.filter((b) => b.type === 'parking'), lot = lots[(rnd() * lots.length) | 0] || PLAZA;
   const odds = SKILL[state.stage], r = rnd(), skill = r < odds[0] ? 0 : r < odds[0] + odds[1] ? 1 : 2;
-  const s = { id: crowd.joined, name: NAMES[(rnd() * NAMES.length) | 0], skill, mood: 68 + priceMood, runs: 0, food: 0, stay: 3 + (rnd() * 5 | 0), wait: 0, thought: 'Just got here. First chair, here I come.', free: rnd() < 0.1 + bestPark() / 500, phase: rnd() * 6, pace: 0.85 + rnd() * 0.35, x: lot.x + rnd() * 40 - 20, z: lot.z + rnd() * 20 - 10, y: 0, yaw: 0, roll: 0 };
+  const s = { id: crowd.joined, name: NAMES[(rnd() * NAMES.length) | 0], skill, mood: 68 + priceMood, runs: 0, food: 0, stay: 4 + (rnd() * 6 | 0), wait: 0, thought: 'Just got here. First chair, here I come.', free: rnd() < 0.1 + bestPark() / 500, phase: rnd() * 6, pace: 0.85 + rnd() * 0.35, x: lot.x + rnd() * 40 - 20, z: lot.z + rnd() * 20 - 10, y: 0, yaw: 0, roll: 0 };
   crowd.list.push(s); crowd.joined++;
   toLift(s);
   return s;
@@ -63,11 +63,20 @@ function pickBy(list, weight) {
   return list[list.length - 1];
 }
 
+// Seconds to clear a lift's line. Carriers are evenly spaced around the loop.
+export const lineWait = (l) => l.queue.length / LIFTS[l.type].seats * (l.len * 2 / l.chairs.length) / LIFTS[l.type].speed;
+/** @private Beginners love a carpet, park riders lap a rope tow, and everyone else wants a chair. */
+function appeal(s, l) {
+  const def = LIFTS[l.type];
+  if (!def.surface) return 0.5 + Math.min(def.seats, 10) / 8;
+  if (def.max < 300) return s.skill ? 0.03 : 2.4;
+  return s.free && usable(l).some((t) => t.park) ? 3 : s.skill ? 0.08 : 1;
+}
 /** @private Choose a lift nearby: good runs off the top, short line at the bottom. */
 function toLift(s, reach = 420, onSnow = false) {
   const lifts = liftsNear(s.x, s.z, s.runs ? reach : 900).filter((l) => l.open && usable(l).length);
   if (!lifts.length || state.hour > 15.5 || s.runs >= s.stay) return goHome(s);
-  const l = pickBy(lifts, (q) => Math.max(...usable(q).map((t) => fit(s, t))) / (1 + (q.queue.length / LIFTS[q.type].seats) * 0.22) ** 2 * (0.5 + LIFTS[q.type].seats / 8));
+  const l = pickBy(lifts, (q) => Math.max(...usable(q).map((t) => fit(s, t))) / (1 + lineWait(q) * 0.065) ** 2 * appeal(s, q));
   const join = () => { s.mode = 'queue'; s.lift = l; s.wait = 0; l.queue.push(s); };
   if (onSnow) moveTo(s, l.x0 - l.dx * 16, l.z0 - l.dz * 16, 13, join, l); else walkTo(s, lineEnd(l), join, l, 11);
 }
@@ -77,14 +86,14 @@ function goHome(s) {
   if (s.leaving) return;
   s.leaving = true;
   crowd.scores.push(s.mood);
-  s.thought = s.mood > 72 ? 'Best day this winter. Booking again tonight.' : s.mood > 50 ? 'Good day. My legs are done.' : 'Not sure that was worth the ticket.';
+  s.thought = s.mood > 72 ? 'Best day this winter. Booking again tonight.' : s.mood > 50 ? 'Good day. My legs are done.' : 'Not sure that was worth the money.';
   const lots = state.buildings.filter((b) => b.type === 'parking'), lot = lots[s.id % Math.max(1, lots.length)] || PLAZA;
   walkTo(s, lot === PLAZA ? lot : doorOf(lot), () => moveTo(s, lot.x + (s.id % 7) * 9 - 27, lot.z, 12, () => { s.mode = 'gone'; }), null, 15);
 }
 
 /** @private Stop for food when hungry and somewhere close has a seat. */
 function maybeEat(s) {
-  if (s.runs < 1 + s.food * 3 || state.hour > 15.3 || rnd() < 0.35) return false;
+  if (s.runs < 2 + s.food * 5 || state.hour > 15.3 || rnd() < 0.35) return false;
   const stops = state.buildings.filter((b) => BUILDINGS[b.type].food && Math.hypot(b.x - s.x, b.z - s.z) < FOOD_REACH);
   const free = stops.find((b) => (b.inside || 0) < BUILDINGS[b.type].seats / FIG);
   if (!free) { mood(s, stops.length ? -3 : -4, stops.length ? 'Nowhere to sit for lunch.' : 'Starving. Is there any food up here?', stops.length ? 'seats' : 'food', stops[0] || s.trail); return false; }
@@ -125,6 +134,11 @@ function unload(s, l) {
   const runs = usable(l);
   s.x = l.x1 + l.dx * 6; s.z = l.z1 + l.dz * 6;
   if (!runs.length) return goHome(s);
+  if (s.skill === 0 && !s.taught) {
+    s.taught = true;
+    if (l.type === 'carpet') mood(s, 5, `${l.name} is perfect for learning.`, 'taught', l);
+    else if (!state.lifts.some((q) => q.type === 'carpet' && q.open)) mood(s, -3, 'I’d rather learn on a carpet than a chair.', 'learn', l);
+  }
   if (maybeEat(s)) { s.after = l; return; }
   const t = pickBy(runs, (r) => fit(s, r) / (1 + r.count * 260 / (r.length * r.width)));
   moveTo(s, ...t.line[0], 11, () => startRun(s, t), t);
@@ -195,12 +209,13 @@ function runLift(l, dt) {
     if (c.d >= loop) {
       c.d -= loop;
       if (state.hour < 15.6 && l.open) c.riders = l.queue.splice(0, def.seats);
-      c.riders.forEach((s, i) => { s.mode = 'ride'; s.seat = i; crowd.rides++; crowd.lineTime += s.wait; });
+      // Every ride pays, and a happy guest is worth more than a grumpy one. Short surface lifts charge less.
+      c.riders.forEach((s, i) => { s.mode = 'ride'; s.seat = i; crowd.rides++; crowd.lineTime += s.wait; state.today.tickets += FIG * state.sold * (def.surface ? 0.25 : 1) * (0.4 + s.mood / 115); });
     }
-    const y = c.d < l.len ? ropeAt(l, c.d) : ropeAt(l, loop - c.d);
+    const y = def.surface ? 0 : c.d < l.len ? ropeAt(l, c.d) : ropeAt(l, loop - c.d);
     c.riders.forEach((s) => {
-      const side = l.gauge + (l.type === 'gondola' ? 0 : (s.seat - (def.seats - 1) / 2) * 1.25);
-      s.x = l.x0 + l.dx * c.d + l.nx * side; s.z = l.z0 + l.dz * c.d + l.nz * side; s.y = y - 5.7;
+      const side = l.gauge + (def.cabin ? 0 : (s.seat - (def.seats - 1) / 2) * 1.25);
+      s.x = l.x0 + l.dx * c.d + l.nx * side; s.z = l.z0 + l.dz * c.d + l.nz * side; s.y = def.surface ? heightAt(s.x, s.z) + 0.3 : y - 5.7;
       s.yaw = Math.atan2(l.dx, l.dz); s.roll = 0;
     });
   }
@@ -208,7 +223,7 @@ function runLift(l, dt) {
     const col = i % 4 + ((i / 48) | 0) * 5, row = ((i % 48) / 4) | 0, back = 9 + row * 3.6, side = l.gauge + (col - 1.5) * 2.4;
     s.x = lerp(s.x, l.x0 - l.dx * back + l.nx * side, Math.min(1, dt * 3)); s.z = lerp(s.z, l.z0 - l.dz * back + l.nz * side, Math.min(1, dt * 3));
     s.y = heightAt(s.x, s.z); s.yaw = Math.atan2(l.dx, l.dz); s.roll = 0; s.wait += dt;
-    if (s.wait > 14) mood(s, -0.32 * dt, `This line at ${l.name} isn’t moving.`, 'line', l);
+    if (s.wait > 14) mood(s, -0.17 * dt, `This line at ${l.name} isn’t moving.`, 'line', l);
   });
 }
 
@@ -272,7 +287,7 @@ export function drawCrowd(mesh, skis, byMood) {
   let n = 0, k = 0;
   const ski = (c) => { if (k < SKIS) { skis.setColorAt(k, c); skis.setMatrixAt(k++, o.matrix); } };
   for (const s of crowd.list) {
-    if (s.mode === 'inside' || (s.mode === 'ride' && s.lift.type === 'gondola')) continue;
+    if (s.mode === 'inside' || (s.mode === 'ride' && LIFTS[s.lift.type].cabin)) continue;
     o.position.set(s.x, s.y, s.z); o.rotation.set(0, s.yaw, s.roll); o.scale.setScalar(1.25); o.updateMatrix();
     // A figure's place in the draw list changes all the time, so its colour goes with it.
     if (byMood) { const v = clamp((s.mood - 45) / 40, 0, 1); if (v < 0.5) tint.lerpColors(FED_UP, OKAY, v * 2); else tint.lerpColors(OKAY, HAPPY, v * 2 - 1); }
@@ -297,8 +312,8 @@ export function drawCrowd(mesh, skis, byMood) {
   for (const l of state.lifts) {
     const loop = l.len * 2, yaw = Math.atan2(l.dx, l.dz);
     l.chairs.forEach((c, i) => {
-      const up = c.d < l.len, d = up ? c.d : loop - c.d, side = l.gauge * (up ? 1 : -1);
-      o.position.set(l.x0 + l.dx * d + l.nx * side, ropeAt(l, d), l.z0 + l.dz * d + l.nz * side); o.rotation.set(0, up ? yaw : yaw + Math.PI, 0); o.updateMatrix();
+      const up = c.d < l.len, d = up ? c.d : loop - c.d, side = l.gauge * (LIFTS[l.type].tram ? (i ? 1 : -1) : up ? 1 : -1);   // each tram cabin keeps to its own rope
+      o.position.set(l.x0 + l.dx * d + l.nx * side, ropeAt(l, d) - (l.type === 'carpet' && !up ? 4 : 0), l.z0 + l.dz * d + l.nz * side); o.rotation.set(0, up ? yaw : yaw + Math.PI, 0); o.updateMatrix();
       l.mesh.setMatrixAt(i, o.matrix);
     });
     l.mesh.instanceMatrix.needsUpdate = true;

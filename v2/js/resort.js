@@ -16,7 +16,7 @@ const near = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 const KEY = 'powder-day-v2', PLAIN = ['stage', 'cash', 'debt', 'reputation', 'price', 'dayNo', 'snowmaking', 'base', 'fresh', 'weather', 'tomorrow', 'bestGuests', 'bestProfit'];
 export function save() {
   const bare = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
-  const data = { ...bare(state, PLAIN), date: state.date.toISOString(), trees: [...state.trees].map((v, i) => (v ? [i, v] : 0)).filter(Boolean),
+  const data = { ...bare(state, PLAIN), perRide: true, date: state.date.toISOString(), trees: [...state.trees].map((v, i) => (v ? [i, v] : 0)).filter(Boolean),
     lifts: state.lifts.map((l) => bare(l, ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open'])), trails: state.trails.map((t) => bare(t, ['name', 'width', 'groom', 'open', 'pts', 'passes', 'feats'])), buildings: state.buildings.map((b) => bare(b, ['type', 'x', 'z', 'rot', 'id', 'nopath'])), kept: state.kept, gone: state.gone, paths: state.paths.map((p) => ({ line: p.line.map((q) => q.map(Math.round)) })) };
   try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* private browsing: play on without saving */ }
 }
@@ -25,6 +25,7 @@ export function loadSaved() {
   const d = saved(), trees = new Uint8Array(200 * 200);
   for (const [i, v] of d.trees) trees[i] = v;
   Object.assign(state, { kept: [], gone: [], paths: [] }, d, { date: new Date(d.date), trees, hour: 8.5, night: false });
+  if (!d.perRide) state.price = Math.max(1, Math.round(d.price / 4.25 * 4) / 4);   // saved when guests bought day tickets
   rebuild();
 }
 
@@ -47,7 +48,7 @@ export function rebuild() {
   gradePad(PLAZA);
   for (const b of state.buildings) { const p = { x: b.x, z: b.z, r: BUILDINGS[b.type].r }; gradePad(p); }
   for (const c of chalets()) gradePad({ x: c[0], z: c[1], r: 9 });
-  for (const l of state.lifts) { gradePad({ x: l.x0, z: l.z0, r: 16 }); gradePad({ x: l.x1, z: l.z1, r: 16 }); }
+  for (const l of state.lifts) { const r = LIFTS[l.type].surface ? 8 : 16; gradePad({ x: l.x0, z: l.z0, r }); gradePad({ x: l.x1, z: l.z1, r }); }
   for (const t of state.trails) { t.line = curve(t.pts); gradeTrail(t.line, t.width); }
   shade();
   for (const b of state.buildings) b.y = heightAt(b.x, b.z);
@@ -148,23 +149,24 @@ export function layLift(l) {
   l.len = near(l.x0, l.z0, l.x1, l.z1);
   l.dx = (l.x1 - l.x0) / l.len; l.dz = (l.z1 - l.z0) / l.len;
   l.nx = l.dz; l.nz = -l.dx;
-  l.gauge = l.type === 'gondola' ? 5 : 3.6;
+  l.gauge = { carpet: 0, rope: 1.5, gondola: 5, tram: 7 }[l.type] ?? { 2: 3.6, 4: 3.6, 6: 4.8, 8: 6 }[def.seats];
+  l.deck = def.tram ? 10.5 : 5.6;      // rope height at the stations
   l.ends = [heightAt(l.x0, l.z0), heightAt(l.x1, l.z1)];
   l.drop = l.ends[1] - l.ends[0];
-  const count = Math.max(2, Math.round(l.len / (l.type === 'gondola' ? 130 : 85))), tall = l.type === 'gondola' ? 17 : 12;
+  const count = Math.max(2, Math.round(l.len / (def.tram ? 300 : def.cabin ? 130 : def.surface ? 45 : 85))), tall = def.tram ? 30 : def.cabin ? 17 : 12;
   l.towers = [];
   for (let i = 0; i < count; i++) {
     const d = lerp(22, l.len - 22, i / (count - 1)), x = l.x0 + l.dx * d, z = l.z0 + l.dz * d, ground = heightAt(x, z);
-    l.towers.push({ d, x, z, ground, top: ground + (i === 0 || i === count - 1 ? 8 : tall) });
+    l.towers.push({ d, x, z, ground, top: ground + (def.surface ? 1.4 : i === 0 || i === count - 1 ? l.deck + 2.4 : tall) });
   }
-  const stops = [{ d: 0, top: l.ends[0] + 5.6 }, ...l.towers, { d: l.len, top: l.ends[1] + 5.6 }];
+  const stops = [{ d: 0, top: l.ends[0] + l.deck }, ...l.towers, { d: l.len, top: l.ends[1] + l.deck }];
   l.rope = [];
   for (let d = 0; d <= l.len + 0.01; d += l.len / Math.ceil(l.len / 8)) {
     const i = clamp(stops.findIndex((s) => s.d >= d - 0.01) - 1, 0, stops.length - 2), a = stops[i], b = stops[i + 1], t = clamp((d - a.d) / (b.d - a.d), 0, 1);
     const x = l.x0 + l.dx * d, z = l.z0 + l.dz * d;
-    l.rope.push([x, Math.max(lerp(a.top, b.top, t) - 4 * t * (1 - t) * (b.d - a.d) * 0.022, heightAt(x, z) + 5.5), z]);
+    l.rope.push([x, def.surface ? heightAt(x, z) + 1.1 : Math.max(lerp(a.top, b.top, t) - 4 * t * (1 - t) * (b.d - a.d) * 0.022, heightAt(x, z) + l.deck - 0.1), z]);
   }
-  const seats = Math.max(4, Math.floor(l.len * 2 / def.gap));
+  const seats = def.tram ? 2 : Math.max(4, Math.floor(l.len * 2 / def.gap));
   if (!l.chairs || l.chairs.length !== seats) { l.chairs = Array.from({ length: seats }, (_, i) => ({ d: i * l.len * 2 / seats, riders: [] })); l.queue = []; }
 }
 

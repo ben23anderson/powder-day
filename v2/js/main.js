@@ -258,7 +258,7 @@ function plan() {
   if (ui.tool === 'lift') {
     if (!all.length) return { text: 'Tap where the lift loads, then where it unloads.' };
     if (all.length < 2) return { text: 'Now tap the top station.' };
-    const [a, b] = all, cost = liftPrice(ui.kind, a.x, a.z, b.x, b.z), bad = liftProblem(a, b);
+    const [a, b] = all, cost = liftPrice(ui.kind, a.x, a.z, b.x, b.z), bad = liftProblem(a, b, ui.kind);
     return { cost, bad: !!bad || cost > state.cash, ok: pts.length === 2 ? `Build for ${money(cost)}` : '', text: bad || `${Math.round(Math.hypot(a.x - b.x, a.z - b.z) * 3.281).toLocaleString('en-US')} ft long, ${Math.round(Math.abs(heightAt(a.x, a.z) - heightAt(b.x, b.z)) * 3.281)} ft of vertical. ${money(cost)}.${poor(cost)}` };
   }
   if (!all.length) return { text: 'Start at the top of a lift, then tap your way down.' };
@@ -380,7 +380,7 @@ function listen() {
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b) { act[b.dataset.do](b.dataset.v, b.dataset.k); if ($('page').contains(document.activeElement)) document.activeElement.blur(); } });
   document.addEventListener('input', (e) => {
     const key = e.target.dataset.feat;
-    if (key) { begin(`shape a ${FEATS[ui.park.feats[ui.feat].k].name.toLowerCase()}`); ui.park.feats[ui.feat][key] = +e.target.value; drawPark(ui.park); drawParkFigures(); view.shadowAge = 99; } if (e.target.id === 'price') { state.price = +e.target.value; $('priceNow').textContent = `$${state.price}`; $('priceNote').textContent = priceNote(); } });
+    if (key) { begin(`shape a ${FEATS[ui.park.feats[ui.feat].k].name.toLowerCase()}`); ui.park.feats[ui.feat][key] = +e.target.value; drawPark(ui.park); drawParkFigures(); view.shadowAge = 99; } if (e.target.id === 'price') { state.price = +e.target.value; $('priceNow').textContent = `$${state.price.toFixed(2)}`; $('priceNote').textContent = priceNote(); } });
   document.addEventListener('change', (e) => {
     if (e.target.dataset.feat) { e.target.blur(); commit(ui.park); } if (e.target.id === 'price') e.target.blur(); if (e.target.id === 'rename') { ui.pick.item.name = e.target.value.trim() || ui.pick.item.name; makeLabels(); drawPanel(); } });
   document.addEventListener('keydown', (e) => {
@@ -422,6 +422,11 @@ const act = {
     sendRider(t, f, (s, h) => toast(`${s.name}, ${['beginner', 'intermediate', 'expert'][s.skill]}: ${{ clean: 'landed it clean!', sketchy: 'wobbled, but rode it out.', crash: h.path?.zone === 'short' ? 'came up short and crashed.' : 'crashed.' }[h.end]}`));
   },
   kind(v) { ui.kind = ui.tool === 'trail' ? +v : v; drawSketch(); },
+  // Swap a chair for its high-speed or fixed-grip version, on a sketch or a lift that's already running.
+  grip() {
+    const now = LIFTS[ui.tool === 'lift' ? ui.kind : ui.pick.item.type], to = now.swift || now.slow;
+    if (ui.tool === 'lift') act.kind(to); else act.upgrade(to);
+  },
   brush(v) { ui.brush = +v; drawTray(); },
   undo() { if (state.night) return; if (['lift', 'trail'].includes(ui.tool) && sketch.pts.length) return act.back(); undo(); },
   redo() { if (!state.night) redo(); },
@@ -458,6 +463,8 @@ const act = {
   // Change a lift's type or a trail's width. You pay, or get back, only the difference.
   upgrade(v) {
     const { kind, item } = ui.pick, lift = kind === 'lifts', price = lift ? liftPrice(v, item.x0, item.z0, item.x1, item.z1) - liftPrice(item.type, item.x0, item.z0, item.x1, item.z1) : trailPrice(item.line, +v) - trailPrice(item.line, item.width);
+    const why = lift && liftProblem({ x: item.x0, z: item.z0 }, { x: item.x1, z: item.z1 }, v);
+    if (why) return toast(why);
     if (price > Math.max(0, state.cash)) return toast(`That costs ${money(price)}, more than you have.`);
     change(lift ? `change ${item.name} to a ${LIFTS[v].name.toLowerCase()}` : `change the width of ${item.name}`, () => { if (lift) item.type = v; else item.width = +v; });
   },
@@ -499,7 +506,7 @@ function start(n) {
 }
 
 /** @private Run the first part of the morning so the mountain is already alive when you arrive. */
-function warmUp() { for (let i = 0; i < 2400; i++) { stepEconomy(0.048); stepCrowd(0.09, priceMood()); } }
+function warmUp() { for (let i = 0; i < 2400; i++) { stepEconomy(0.096); stepCrowd(0.09, priceMood()); } }
 
 /** @private Let the page paint between slow steps. */
 const breathe = () => new Promise((r) => setTimeout(r, 30));

@@ -1,5 +1,5 @@
-// Money and progress. One price, one daily profit and loss, one bank loan.
-// Guests weigh your ticket against what the mountain offers. Their day sets your reputation,
+// Money and progress. One price per lift ride, one daily profit and loss, one bank loan.
+// Guests weigh your price against what the mountain offers. Their day sets your reputation,
 // and your reputation sets how many come back.
 import { state, countOf, openTrails } from './resort.js';
 import { crowd, FIG, averageMood, clearCrowd } from './skiers.js';
@@ -9,12 +9,14 @@ import { clamp, rng } from './terrain.js';
 
 const LINES = { tickets: 0, food: 0, lessons: 0, rooms: 0, lifts: 0, staff: 0, grooming: 0, snow: 0, upkeep: 0, interest: 0 };
 export const COSTS = ['lifts', 'staff', 'grooming', 'snow', 'upkeep', 'interest'];
-export const DAY_SPEED = 1 / 60;   // game hours per second at normal speed
+export const DAY_SPEED = 1 / 120;   // game hours per second at normal speed
 const rnd = rng(42);
+
+const RIDES = 4.25;                   // lift rides in a typical guest's day, which turns the worth of a day into a fair price per ride
 
 export const loanLimit = () => [250000, 900000, 2500000, 5000000][state.stage];
 
-// What a day here is worth to a guest, from what they can ride, ski and use.
+// What one lift ride here is worth to a guest, from everything they can ride, ski and use. To the nearest quarter.
 export function fairPrice() {
   let worth = 12;
   for (const l of state.lifts) if (l.open) worth += LIFTS[l.type].worth;
@@ -23,12 +25,12 @@ export function fairPrice() {
   // A second lodge or hotel adds less than the first.
   const seen = {};
   for (const b of state.buildings) { seen[b.type] = (seen[b.type] || 0) + 1; worth += BUILDINGS[b.type].worth / seen[b.type]; }
-  return Math.round(worth * (0.6 + state.reputation / 125));
+  return Math.max(1, Math.round(worth * (0.6 + state.reputation / 125) / RIDES * 4) / 4);
 }
 
 export function parkingCap() { return state.buildings.reduce((n, b) => n + (BUILDINGS[b.type].cars || 0), 0); }
 
-// Guests a day would bring at this ticket price.
+// Guests a day would bring at this price.
 export function demand(price = state.price, weather = state.weather, date = state.date) {
   const pull = clamp(1.75 - 0.75 * (price / fairPrice()) ** 1.7, 0, 1.6);
   const sky = { clear: 1.05, cloud: 0.95, snow: 1.1 }[weather], weekend = [0, 6].includes(date.getDay()) ? 1.25 : 0.9;
@@ -55,7 +57,6 @@ export function stepEconomy(dt) {
     const n = state.expected * (arrivedBy(state.hour) - arrivedBy(before)) / arrivedBy(14.5);
     crowd.due += n / FIG;
     state.arrived += n;
-    state.today.tickets += n * state.sold;
     if (countOf('school')) state.today.lessons += n * [0.16, 0.13, 0.11, 0.1][state.stage] * 58;
   }
   const open = (state.hour - before) / 8;
@@ -100,8 +101,8 @@ export function nextMorning() {
 
 // What moved the crowd's mood most today, strongest first: { good, topic, item, say, guests, fix }.
 const FIX = {
-  line: (l) => (l.type === 'double' && state.stage ? 'Change it to a high-speed quad, or build another lift nearby.' : 'Build another lift nearby, or open more runs from other lifts.'),
-  seats: () => 'Build another lodge or restaurant close by.', food: () => 'Put food near where they ski. The food reach view shows the gaps.',
+  line: (l) => (LIFTS[l.type].swift && state.stage ? 'Make it high-speed, add seats, or build another lift nearby.' : 'Build another lift nearby, or open more runs from other lifts.'),
+  seats: () => 'Build another lodge or restaurant close by.', learn: () => 'Run a magic carpet up a short, gentle slope near the base, with an easy trail beside it.', food: () => 'Put food near where they ski. The food reach view shows the gaps.',
   hard: () => 'Give this lift an easier run down, or widen and bend this one so it’s gentler.', worn: () => 'Groom it, make snow, or open another run to share the load.',
   packed: () => 'Widen it, or cut a second run from the same lift.', walk: () => 'Place a ski rack closer to the door.', rack: () => 'Place a ski rack nearby.', crash: () => 'Open the park builder and check that feature’s landing.'
 };
@@ -110,6 +111,6 @@ export function reasons() {
 }
 
 export function goals() {
-  const s = { openTrails: openTrails().filter((t) => t.length > 350).length, bestGuests: state.bestGuests, bestProfit: state.bestProfit, reputation: Math.round(state.reputation), debt: state.debt, count: countOf };
+  const s = { openTrails: openTrails().filter((t) => t.length > 350).length, bestGuests: state.bestGuests, bestProfit: state.bestProfit, swift: state.lifts.filter((l) => LIFTS[l.type].slow).length, reputation: Math.round(state.reputation), debt: state.debt, count: countOf };
   return STAGES[state.stage].goals.map(([name, test]) => { const [have, need] = test(s); return { name, have, need, done: have >= need }; });
 }

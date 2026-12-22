@@ -8,9 +8,10 @@ import { wayTo, doorOf, lineEnd, findRack, racks } from './paths.js';
 import { ridePrice, tramPrice, tramPull } from './economy.js';
 import { skiable, loading, nightOn, closing, DUSK, patrol, clearPatrol, callPatrol, stepPatrol, parkCover } from './ops.js';
 import { stepEvent, finished, perk, held, reserved, athletes, standsFor, live } from './events.js';
-import { NAMES_OF_RIDERS, LIFTS, BUILDINGS, specOf, PLAZA } from './data.js';
+import { NAMES_OF_RIDERS, LIFTS, specOf, PLAZA } from './data.js';
 import { FLEET, SKIS, JACKET_COLORS } from './models.js';
-import { sampleCrowd, clearHeat, condition, FOOD_REACH } from './lenses.js';
+import { sampleCrowd, clearHeat, condition } from './lenses.js';
+import { planMeals, foodNear, lure, SKI_TO_EAT } from './meals.js';
 
 export const FIG = 4;
 export const crowd = { notes: {}, list: [], due: 0, joined: 0, scores: [], lineTime: 0, rides: 0, skied: 0 };
@@ -131,7 +132,7 @@ function toLift(s, reach = 420, onSnow = false) {
   if (spectate(s) || treat(s)) return;
   const lifts = liftsNear(s.x, s.z, s.runs ? reach : 900).filter((l) => loading(l) && usable(l).length);
   if (!lifts.length || (state.hour > 15.5 && !(s.late && nightOn())) || s.runs >= s.stay) return goHome(s);
-  const l = pickBy(lifts, (q) => Math.max(...usable(q).map((t) => fit(s, t))) / (1 + lineWait(q) * 0.065) ** 2 * appeal(s, q));
+  const l = pickBy(lifts, (q) => Math.max(...usable(q).map((t) => fit(s, t))) / (1 + lineWait(q) * 0.065) ** 2 * appeal(s, q) * (hungry(s) ? lure(q.meal) : 1));
   const join = () => { s.mode = 'queue'; s.lift = l; s.wait = 0; l.queue.push(s); };
   if (onSnow) moveTo(s, l.x0 - l.dx * 16, l.z0 - l.dz * 16, 13, join, l); else walkTo(s, lineEnd(l), join, l, 11);
 }
@@ -156,14 +157,20 @@ function goHome(s) {
   walkTo(s, lot === PLAZA ? lot : doorOf(lot), () => moveTo(s, lot.x + (s.id % 7) * 9 - 27, lot.z, 12, () => { s.mode = 'gone'; }), null, 15);
 }
 
-/** @private Stop for food when hungry and somewhere close has a seat. */
-function maybeEat(s, treat) {
-  if (!treat && (s.runs < 2 + s.food * 5 || state.hour > (s.late && nightOn() ? 19.5 : 15.3) || rnd() < 0.35)) return false;
-  const stops = state.buildings.filter((b) => BUILDINGS[b.type].food && Math.hypot(b.x - s.x, b.z - s.z) < FOOD_REACH);
+/** @private Two or three runs in, it's time for lunch. */
+const hungry = (s) => !s.test && !s.racer && s.runs >= (s.id % 3 ? 2 : 3) + s.food * 5 && state.hour < (s.late && nightOn() ? 19.5 : 15.3);
+/** @private Stop for food when hungry and there's a place right here with a seat. */
+function maybeEat(s, treat, stops = foodNear(s.x, s.z)) {
+  if (!stops.length || (!treat && !hungry(s))) return false;
   const free = stops.find((b) => (b.inside || 0) < specOf(b).seats / FIG);
   if (!free && treat) return false;
-  if (!free) { mood(s, stops.length ? -3 : -4, stops.length ? 'Nowhere to sit for lunch.' : 'Starving. Is there any food up here?', stops.length ? 'seats' : 'food', stops[0] || s.trail); return false; }
-  free.inside = (free.inside || 0) + 1; s.food++;
+  if (!free) {
+    // A full room once is no trouble. They take another run and try again before they complain.
+    if (s.full === undefined) { s.full = s.runs; s.thought = 'The lodge is packed. One more run, then lunch.'; }
+    else if (s.full !== s.runs) { s.full = s.runs; mood(s, -3, 'Still nowhere to sit for lunch.', 'seats', stops[0]); }
+    return false;
+  }
+  free.inside = (free.inside || 0) + 1; s.food++; s.full = undefined;
   s.table = free;
   const eat = () => { s.mode = 'inside'; s.left = 14 + rnd() * 10; s.in = free; state.today.food += specOf(free).food * FIG * (1 + 0.15 * perk('spend')); };
   // Skis come off first. They look for the rack that makes the shortest walk.
@@ -211,7 +218,7 @@ function unload(s, l) {
     else if (!state.lifts.some((q) => q.type === 'carpet' && q.open)) mood(s, -3, 'I’d rather learn on a carpet than a chair.', 'learn', l);
   }
   if (maybeEat(s)) { s.after = l; return; }
-  const t = pickBy(runs, (r) => fit(s, r) / (1 + r.count * 260 / (r.length * r.width)));
+  const t = pickBy(runs, (r) => fit(s, r) * (hungry(s) ? lure(r.meal[l.entry.get(r) || 0]) : 1) / (1 + r.count * 260 / (r.length * r.width)));
   const at = l.entry.get(t) || 0;
   moveTo(s, ...t.line[at], 11, () => startRun(s, t, at, true), t);
 }
@@ -234,6 +241,7 @@ function finishRun(s) {
   if (on.length) { const r = pickBy(on, (q) => fit(s, q)); return startRun(s, r, t.crest.entry.get(r) || 0, true); }
   s.runs++;
   if (maybeEat(s)) return;
+  if (hungry(s) && t.meal[t.line.length - 1] > SKI_TO_EAT) mood(s, -4, 'Starving, and the closest lodge is a long way from here.', 'food', t);
   toLift(s, 420, true);
 }
 
@@ -248,7 +256,10 @@ function ski(s, dt) {
     s.part -= t.step[s.at + 1]; s.at++;
     if (s.at === s.fall) return hurt(s, t);
     const f = !s.racer && t.forks.find((q) => q.at === s.at && skiable(q.trail));
-    if (f && rnd() < 0.4 * fit(s, f.trail) + 0.03) { t.count--; return startRun(s, f.trail); }
+    if (f && rnd() < 0.4 * fit(s, f.trail) * (hungry(s) && f.trail.meal[0] < t.meal[s.at] + 1 ? 2 : 1) + 0.03) { t.count--; return startRun(s, f.trail); }
+    // A lodge beside the run: hungry skiers pull over, and carry on down from here afterward.
+    const p = t.stops.find((q) => q.at === s.at);
+    if (p && maybeEat(s, false, [p.b])) { t.count--; s.back = { t, at: s.at }; return; }
   }
   if (s.at >= last) return finishRun(s);
   const [ax, az] = t.line[s.at], [bx, bz] = t.line[s.at + 1], len = t.step[s.at + 1] || 1, k = s.part / len, dx = (bx - ax) / len, dz = (bz - az) / len;
@@ -338,15 +349,17 @@ function runLift(l, dt) {
 function gearUp(s) { s.off_ = false; s.rack = s.dump = null; }
 /** @private After lunch: back to the run they came for, or to a lift. */
 function backOut(s) {
-  const l = s.after, r = l ? usable(l) : [];
-  s.after = null;
+  const l = s.after, r = l ? usable(l) : [], b = s.back;
+  s.after = s.back = null;
+  if (b && skiable(b.t) && b.at < b.t.line.length) return walkTo(s, { x: b.t.line[b.at][0], z: b.t.line[b.at][1] }, () => startRun(s, b.t, b.at), b.t, 11);
   if (!l) return toLift(s);
   if (!r.length) return goHome(s);
-  const t = pickBy(r, (q) => fit(s, q));
-  walkTo(s, { x: t.line[0][0], z: t.line[0][1] }, () => startRun(s, t), t, 11);
+  const t = pickBy(r, (q) => fit(s, q)), at = l.entry.get(t) || 0;
+  walkTo(s, { x: t.line[at][0], z: t.line[at][1] }, () => startRun(s, t, at, true), t, 11);
 }
 
 export function stepCrowd(dt, priceMood) {
+  if (!crowd.sampled || state.lifts.some((l) => l.meal === undefined) || state.trails.some((t) => t.meal?.length !== t.line.length)) planMeals();
   for (const r of racks()) r.used = r.held = 0;
   for (const s of crowd.list) if (s.rack) { s.rack.used++; if (s.off_) s.rack.held++; }
   while (crowd.due >= 1 && crowd.list.length < FLEET) { arrive(priceMood); crowd.due--; }
@@ -390,6 +403,7 @@ export function sendAway(item) {
     const using = (['ski', 'down', 'hurt'].includes(s.mode) && s.trail === item) || (['queue', 'ride'].includes(s.mode) && s.lift === item) || (s.mode === 'inside' && s.in === item) || (s.mode === 'move' && s.goal === item);
     if (s.racer && using) { s.racer = null; s.leaving = true; s.mode = 'gone'; continue; }
     if (s.after === item) s.after = null;
+    if (s.back?.t === item) s.back = null;
     if (s.rack?.b === item) s.rack = null;             // their skis turn up at the door
     if (s.table === item) { if (s.mode === 'inside') item.inside = 0; s.table = null; gearUp(s); }
     if (using) { s.y = heightAt(s.x, s.z); toLift(s); }

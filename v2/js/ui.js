@@ -4,7 +4,8 @@ import { crowd, onHill, averageMood, lineWait, FIG } from './skiers.js';
 import { fairPrice, ridePrice, fairTram, tramPrice, roomFor, demand, goals, loanLimit, parkingCap, rooms, COSTS, DAY_SPEED, reasons } from './economy.js';
 import { STYLES } from './buildings.js';
 import { GROUPS, spec, specOf, LIFTS, BUILDINGS, LEVELS, STAGES } from './data.js';
-import { LENSES, conditionName, FOOD_REACH } from './lenses.js';
+import { LENSES, conditionName } from './lenses.js';
+import { planMeals, broughtBy } from './meals.js';
 import { liftPrice, lightPrice } from './edit.js';
 import { CAT, catCount, catWork, groomPlan, groomedShare, nightOn, patrol, patrolShare, patrolled, parkCover } from './ops.js';
 import { nextLine, eventsPage, starsHtml, seasonHtml, eventResult, tomorrowHtml } from './season-ui.js';
@@ -239,13 +240,25 @@ function stylesHtml(b) {
   return `<div class="kinds slim">${Object.entries(STYLES).map(([k, s]) => `<button data-do="style" data-v="${k}" class="${k === (b.style || 'alpine') ? 'on' : ''}"><i class="dot" style="background:${s.swatch}"></i>${s.name}<small>${s.note}</small></button>`).join('')}</div>`;
 }
 
+/** @private Which runs and lifts bring guests to a food stop. */
+function doorstep(b) {
+  const by = broughtBy(b).map((q) => q.name);
+  return by.length ? `Skiers get here from ${new Intl.ListFormat('en').format(by.length > 3 ? [...by.slice(0, 2), `${by.length - 2} more`] : by)}.` : 'No run or lift comes past here, so few will find it.';
+}
+/** @private How much skiing there is from the top of a run to the next meal. */
+function mealText(t) {
+  planMeals();
+  const m = t.meal[0];
+  return t.dead || !t.open ? '' : m === Infinity ? ' No meal can be reached from here.' : m < 60 ? ' Food is right at the top.' : ` Next meal after ${feet(m)} of skiing.`;
+}
+
 /** @private The card for a selected building, lift or trail. While something is dragged, its live figures replace the usual line. */
 function pickHtml({ kind, item }) {
   if (kind === 'paths') return pathHtml(item);
   const b = kind === 'buildings' && specOf(item), acts = [];
   let facts, chips = '';
   if (b) {
-    facts = b.food ? `${(item.inside || 0) * FIG} of ${b.seats} seats taken. Feeds skiers within ${feet(FOOD_REACH)}. Costs ${money(b.run)} a day.` : `${b.note}. ${effect(b)}. Costs ${money(b.run)} a day.`;
+    facts = b.food ? `${(item.inside || 0) * FIG} of ${b.seats} seats taken. ${doorstep(item)} Costs ${money(b.run)} a day.` : `${b.note}. ${effect(b)}. Costs ${money(b.run)} a day.`;
     if (item.type === 'shed') {
       const plan = groomPlan(), jobs = [...plan.jobs].filter(([, s]) => s === item).map(([t]) => t), cats = item.cats || 0;
       facts = `${cats} of ${b.bays} bays full. ${cats ? `Tonight: ${miles(jobs.reduce((n, t) => n + catWork(t), 0))} of ${miles(cats * CAT.range)} mi, on ${jobs.length} run${jobs.length === 1 ? '' : 's'}.` : 'It needs a snowcat before it can groom.'} Each cat covers ${miles(CAT.range)} mi inside the ring, for ${money(CAT.run)} a night.`;
@@ -262,7 +275,7 @@ function pickHtml({ kind, item }) {
     if (ui.styles) acts.splice(0, acts.length - 1, '<button data-do="styleAll">Use on every building</button>');
   } else {
     facts = kind === 'lifts' ? `${lineText(item)[0].toUpperCase() + lineText(item).slice(1)}. ${feet(item.len)} long, ${feet(item.drop)} of vertical.${leadsOn(item) ? '' : ' Nobody will ride it until an open run passes its top and leads back to a lift.'}${item.event ? ` Kept for the ${EVENTS[planned()?.key]?.name || 'event'}: guests can’t ride while it’s on.` : ''}`
-      : `${LEVELS[item.level].sign} ${LEVELS[item.level].name}, ${Math.round(item.steep * 100)}% at its steepest. ${conditionName(item)}, ${(item.count * FIG).toLocaleString('en-US')} people on it now.${item.dead ? ' It doesn’t reach a lift.' : ''}${kind === 'trails' ? ` ${Math.round(patrolled(item) * 100)}% patrolled.${item.groom ? ` ${groomPlan().missed.get(item) || ''}` : ''}` : ''}`;
+      : `${LEVELS[item.level].sign} ${LEVELS[item.level].name}, ${Math.round(item.steep * 100)}% at its steepest. ${conditionName(item)}, ${(item.count * FIG).toLocaleString('en-US')} people on it now.${item.dead ? ' It doesn’t reach a lift.' : ''}${kind === 'trails' ? ` ${Math.round(patrolled(item) * 100)}% patrolled.${item.groom ? ` ${groomPlan().missed.get(item) || ''}` : ''}${mealText(item)}` : ''}`;
     const now = kind === 'lifts' ? item.type : item.width, price = (k) => liftPrice(k, item.x0, item.z0, item.x1, item.z1) - liftPrice(item.type, item.x0, item.z0, item.x1, item.z1);
     const list = kind === 'lifts' ? liftKinds(item.type).filter(([, d]) => !d.surface || item.len <= d.max).map(([k, d]) => [k, d.name, d.stage > state.stage ? `Unlocks at ${STAGES[d.stage].name}` : k === now ? `${d.seats} seat${d.seats > 1 ? 's' : ''}` : `${price(k) > 0 ? '+' : ''}${money(price(k))}`, d.stage > state.stage])
       : [[26, 'Narrow'], [36, 'Standard'], [48, 'Boulevard']].map(([k, n]) => { const d = (k - item.width) * item.line.length * 6; return [k, n, Math.abs(d) < 1 ? `${k} m wide` : `${d > 0 ? '+' : ''}${money(d)}`]; });

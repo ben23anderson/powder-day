@@ -162,7 +162,7 @@ export function nextMorning() {
 // What moved the crowd's mood most today, strongest first: { good, topic, item, say, guests, fix }.
 const FIX = {
   line: (l) => (LIFTS[l.type].swift && state.stage ? 'Make it high-speed, add seats, or build another lift nearby.' : 'Build another lift nearby, or open more runs from other lifts.'),
-  seats: () => 'Build another lodge or restaurant close by.', learn: () => 'Run a magic carpet up a short, gentle slope near the base, with an easy trail beside it.', food: () => 'Put food near where they ski. The food reach view shows the gaps.',
+  seats: () => 'Build another lodge or restaurant close by.', learn: () => 'Run a magic carpet up a short, gentle slope near the base, with an easy trail beside it.', food: () => 'Put a lodge where runs end or a lift tops out, so guests pass it on their way. The Food view shows which runs are too far.',
   rough: () => 'Buy a snowcat, or build a shed within reach. The grooming view shows what gets covered.', hurt: () => 'Put a patrol hut within reach of this run. Big park features need more than one.',
   hard: () => 'Give this lift an easier run down, or widen and bend this one so it’s gentler.', worn: () => 'Groom it, make snow, or open another run to share the load.',
   packed: () => 'Widen it, or cut a second run from the same lift.', walk: () => 'Place a ski rack closer to the door.', rack: () => 'Place a ski rack nearby.', crash: () => 'Open the park builder and check that feature’s landing.'

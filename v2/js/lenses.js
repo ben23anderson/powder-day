@@ -3,17 +3,17 @@ import * as T from '../vendor/three.js';
 import { N, CELL, HALF, alongLine, gradeAt, clamp } from './terrain.js';
 import { view, heatOn } from './scene.js';
 import { state, rate } from './resort.js';
-import { BUILDINGS, specOf } from './data.js';
+import { specOf } from './data.js';
 import { groomPlan, patrolled } from './ops.js';
+import { planMeals, SKI_TO_EAT } from './meals.js';
 
 const V = N + 1;
-export const FOOD_REACH = 240;       // metres a hungry skier will go for food
 
 export const LENSES = {
   map: { name: 'Trail map', note: 'Every run in its rating color', legend: [['#1f8a4c', 'Easier'], ['#1467c8', 'More difficult'], ['#15191c', 'Most difficult'], ['#d93f12', 'Closed']] },
   traffic: { name: 'Traffic', note: 'Where skiers bunch up', legend: [['#a9c6e3', 'Quiet'], ['#2477c9', 'Steady'], ['#e3a21a', 'Busy'], ['#d93a2b', 'Packed']] },
   mood: { name: 'Mood', note: 'Where people are happy or fed up', legend: [['#d93a2b', 'Fed up'], ['#e3a21a', 'Okay'], ['#2477c9', 'Happy']] },
-  food: { name: 'Food reach', note: 'Runs too far from a meal', legend: [['#e9a63a', 'Food nearby'], ['#d93a2b', 'Run with none nearby']] },
+  food: { name: 'Food', note: 'How much skiing until a meal', legend: [['#2477c9', 'Lunch is close'], ['#e9a63a', 'A run or two away'], ['#d93a2b', 'Too far']] },
   snow: { name: 'Snow', note: 'How each run is skiing today', legend: [['#2456c4', 'Powder'], ['#62bde6', 'Groomed'], ['#e3a21a', 'Packed'], ['#d93a2b', 'Skied off']] },
   groom: { name: 'Grooming', note: 'What the snowcats will cover tonight', legend: [['#2477c9', 'Groomed tonight'], ['#d93a2b', 'Out of reach or range'], ['#8a9396', 'Left natural'], ['#cfe0f2', 'Shed reach']] },
   patrol: { name: 'Patrol', note: 'Where help comes quickly', legend: [['#2477c9', 'Patrolled'], ['#d93a2b', 'No patrol nearby'], ['#cfe0f2', 'Hut reach']] },
@@ -86,13 +86,13 @@ export function paintLens(lens) {
       for (const k of t.cells) put(k, ramp[lens === 'patrol' ? (near(k) ? 0 : 1) : plan.jobs.has(t) ? 0 : plan.missed.has(t) ? 1 : 2], t.open ? 225 : 70);
     }
   } else {
-    const stops = state.buildings.filter((b) => BUILDINGS[b.type].food);
-    const fed = (k) => { const x = (k % V) * CELL - HALF, z = ((k / V) | 0) * CELL - HALF; return stops.some((b) => Math.hypot(b.x - x, b.z - z) < FOOD_REACH); };
-    if (lens === 'food') for (let k = 0; k < V * V; k++) if (fed(k)) put(k, ramp[0], 120);
+    if (lens === 'food') planMeals();
+    const far = (m) => ramp[m > SKI_TO_EAT ? 2 : m > SKI_TO_EAT / 2 ? 1 : 0];
     for (const t of state.trails) {
+      if (lens === 'food') { alongLine(t.line, t.width / 2, (k, _, at) => put(k, far(t.meal[Math.floor(at)]), t.open ? 225 : 70)); continue; }
       if (!t.cells) { t.cells = []; alongLine(t.line, t.width / 2, (k) => t.cells.push(k)); }
       const c = ramp[condition(t)];
-      for (const k of t.cells) put(k, lens === 'snow' ? c : ramp[fed(k) ? 0 : 1], t.open ? 225 : 70);
+      for (const k of t.cells) put(k, c, t.open ? 225 : 70);
     }
   }
   tex.needsUpdate = true;

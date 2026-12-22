@@ -64,7 +64,8 @@ Start on Granite Ridge or shape a new mountain from a seed. Each resort has its 
 | `js/paths.js` | Walking paths, how guests find their way, and ski racks |
 | `js/draw.js` | Coloured strips for selections and sketches |
 | `js/skiers.js` | Skiers: lines, chairs, runs, food and mood |
-| `js/lenses.js` | Map views: traffic, mood, food reach, snow and steepness |
+| `js/lenses.js` | Map views: traffic, mood, food, snow and steepness |
+| `js/meals.js` | How far guests ski to reach a meal |
 | `js/ops.js` | Snowcats, night skiing and ski patrol |
 | `js/help.js` | Keyboard shortcuts and view sensitivity |
 | `js/sound.js`, `js/synth.js` | What plays where, and the sounds themselves, made in the browser |

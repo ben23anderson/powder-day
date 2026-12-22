@@ -90,6 +90,7 @@ const PAGES = {
     ${s.unlocks ? `<h3>Next chapter unlocks</h3><p>${s.unlocks}, plus a ${money(s.grant)} investment.</p>` : ''}
     <h3>Capacity</h3><p>Parking for ${parkingCap().toLocaleString('en-US')} guests${rooms() ? ` and ${rooms()} rooms to stay in` : ''}.</p>
     ${seasonHtml()}
+    <h3>Controls</h3><button class="wide quiet" data-do="help">Shortcuts and sensitivity</button>
     <h3>See another chapter</h3><p>This replaces the resort you’re running.</p><div class="pair">${['Opening day', 'Season four', 'Season ten'].map((n, i) => `<button class="wide quiet" data-do="visit" data-v="${i}">${n}</button>`).join('')}</div>`;
   }
 };

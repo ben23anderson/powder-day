@@ -64,6 +64,7 @@ It is a prototype with one mountain. The game saves in your browser every game h
 | `js/skiers.js` | Skiers: lines, chairs, runs, food and mood |
 | `js/lenses.js` | Map views: traffic, mood, food reach, snow and steepness |
 | `js/ops.js` | Snowcats, night skiing and ski patrol |
+| `js/help.js` | Keyboard shortcuts and view sensitivity |
 | `js/events.js` | The season calendar, events, star rating, forecast trouble and winter bonuses |
 | `js/economy.js` | Demand, daily profit and loss, reputation and goals |
 | `js/ui.js`, `js/season-ui.js`, `js/main.js` | Panels, event screens, first steps, build tools and the frame loop |

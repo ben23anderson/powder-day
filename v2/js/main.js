@@ -14,6 +14,7 @@ import { LIFTS, BUILDINGS, spec, specOf, LEVELS, RESORTS, STAGES, PLAZA } from '
 import { $, ui, money, drawTop, drawSpeed, drawPanel, drawDock, drawTray, drawParkFigures, drawLegend, drawReport, lineText, priceNote, tramNote, toast } from './ui.js';
 import { paintLens, conditionName, patrolledText } from './lenses.js';
 import { drawBanner, drawGuide } from './season-ui.js';
+import { openHelp, resetFeel, setupHelp } from './help.js';
 import { standsFor, showRun, setPlan, bookedOn, answer, SEASON, book, unbook, endSeason, held } from './events.js';
 import { CAT, catCount, groomPlan, nightOn, closing } from './ops.js';
 
@@ -478,7 +479,7 @@ function listen() {
   document.addEventListener('change', (e) => {
     if (e.target.dataset.feat) { e.target.blur(); commit(ui.park); } if (['price', 'tram'].includes(e.target.id)) e.target.blur(); if (e.target.id === 'rename') { ui.pick.item.name = e.target.value.trim() || ui.pick.item.name; makeLabels(); drawPanel(); } });
   document.addEventListener('keydown', (e) => {
-    if (document.body.classList.contains('intro')) return;
+    if (document.body.classList.contains('intro') || $('help').open) return;
     if (e.target.tagName === 'INPUT' && e.target.type === 'text') { if (e.key === 'Enter') e.target.blur(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); return e.shiftKey ? act.redo() : act.undo(); }
     if (e.key === 'Escape') act.cancel();
@@ -486,7 +487,8 @@ function listen() {
     if (e.key === 'Backspace') { if (ui.bend != null) removeBend(); else if (['lift', 'trail'].includes(ui.tool)) act.back(); }
     if (e.key === ' ' && document.activeElement === document.body) { e.preventDefault(); act.speed(ui.speed ? 0 : 1); }
   });
-  addEventListener('keydown', (e) => { if (e.key === 'Home' && !document.body.classList.contains('intro')) act.camera('front'); });
+  addEventListener('keydown', (e) => { if (e.key === 'Home' && !$('help').open && !document.body.classList.contains('intro')) act.camera('front'); });
+  setupHelp(act, drawSpeed);
   // Keep the browser from zooming the whole page or going back when a gesture starts on the panels.
   document.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
   document.addEventListener('gesturestart', (e) => e.preventDefault());
@@ -501,6 +503,7 @@ function listen() {
 }
 
 const act = {
+  help: openHelp, resetFeel,
   speed(v) {
     ui.skip = v === 'skip' && !state.night;
     if (v !== 'skip') ui.speed = +v;

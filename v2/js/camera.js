@@ -8,7 +8,7 @@ const KEYS = { w: 'up', a: 'left', s: 'down', d: 'right', arrowup: 'up', arrowle
 const TAP = { far: 9, long: 600 };
 
 export function cameraControls(camera, canvas) {
-  const c = { target: new T.Vector3(), enabled: true, brush: false, started: null, held: new Set() };
+  const c = { target: new T.Vector3(), enabled: true, brush: false, started: null, held: new Set(), feel: { pan: 1, turn: 1, zoom: 1 } };   // `feel` scales how fast the view responds
   const fingers = new Map(), off = new T.Vector3(), ball = new T.Spherical(), ray = new T.Raycaster(), spot = new T.Vector2(), drift = new T.Vector3();
   let grab = null, two = null, tap = null, lastMove = 0;
 
@@ -33,7 +33,9 @@ export function cameraControls(camera, canvas) {
   /** @private Move so the held point is under the finger again. */
   const drag = (x, y, was) => {
     const p = grab && onPlane(x, y, grab.y), x0 = c.target.x, z0 = c.target.z;
-    if (p && Math.hypot(grab.x - p[0], grab.z - p[1]) < range()) slide(grab.x - p[0], grab.z - p[1]); else nudge(x - was[0], y - was[1]);
+    // At normal speed the ground stays under the finger. At any other, it moves by a share of the drag.
+    const from = p && c.feel.pan !== 1 ? onPlane(was[0], was[1], grab.y) : grab && [grab.x, grab.z];
+    if (p && from && Math.hypot(from[0] - p[0], from[1] - p[1]) < range()) slide((from[0] - p[0]) * c.feel.pan, (from[1] - p[1]) * c.feel.pan); else nudge((x - was[0]) * c.feel.pan, (y - was[1]) * c.feel.pan);
     const now = performance.now(), dt = clamp((now - lastMove) / 1000, 0.004, 0.1);
     lastMove = now;
     drift.lerp(off.set((c.target.x - x0) / dt, 0, (c.target.z - z0) / dt), 0.4);
@@ -63,20 +65,20 @@ export function cameraControls(camera, canvas) {
     if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > TAP.far) tap = null;
     if (!c.enabled) return;
     if (fingers.size === 1) {
-      if (e.pointerType === 'mouse' && (f[2] === 2 || f[2] === 1 || e.ctrlKey)) return orbit(-(e.clientX - was[0]) * 0.005, -(e.clientY - was[1]) * 0.004);
+      if (e.pointerType === 'mouse' && (f[2] === 2 || f[2] === 1 || e.ctrlKey)) return orbit(-(e.clientX - was[0]) * 0.005 * c.feel.turn, -(e.clientY - was[1]) * 0.004 * c.feel.turn);
       if (!c.brush && !tap) drag(e.clientX, e.clientY, was);      // a still finger is a tap, so nothing moves yet
     } else if (fingers.size === 2 && two) {
       const p = pair(), turn = Math.atan2(Math.sin(p.angle - two.angle), Math.cos(p.angle - two.angle)), all = Math.atan2(Math.sin(p.angle - two.from.angle), Math.cos(p.angle - two.from.angle));
       const up = p.y - two.from.y, spread = Math.abs(p.wide - two.from.wide), arc = Math.abs(all) * p.wide / 2;
       if (!two.mode && Math.max(Math.abs(up), spread, arc, Math.abs(p.x - two.from.x)) > 14) two.mode = Math.abs(up) > 1.6 * Math.max(spread, arc, Math.abs(p.x - two.from.x)) ? 'tilt' : 'move';
-      if (two.mode === 'tilt') orbit(0, -(p.y - two.y) * 0.0045);
+      if (two.mode === 'tilt') orbit(0, -(p.y - two.y) * 0.0045 * c.feel.turn);
       else if (two.mode === 'move') {
         const hold = under(two.x, two.y);
-        zoom(two.wide / p.wide, hold);
+        zoom((two.wide / p.wide) ** c.feel.zoom, hold);
         if (Math.abs(all) > 0.14) two.twist = true;               // a pinch always wobbles a little; only a real twist turns the view
-        if (two.twist) spin(turn, hold || c.target);
+        if (two.twist) spin(turn * c.feel.turn, hold || c.target);
         const at = hold && onPlane(p.x, p.y, hold.y);
-        if (at && Math.hypot(hold.x - at[0], hold.z - at[1]) < range()) slide(hold.x - at[0], hold.z - at[1]); else nudge(p.x - two.x, p.y - two.y);
+        if (at && Math.hypot(hold.x - at[0], hold.z - at[1]) < range()) slide((hold.x - at[0]) * c.feel.pan, (hold.z - at[1]) * c.feel.pan); else nudge((p.x - two.x) * c.feel.pan, (p.y - two.y) * c.feel.pan);
       }
       if (two.mode) Object.assign(two, p);
     }
@@ -99,9 +101,9 @@ export function cameraControls(camera, canvas) {
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault(); c.started?.();
     const step = e.deltaY * (e.deltaMode === 1 ? 18 : 1) * (e.ctrlKey ? 5 : 1);
-    zoom(Math.exp(clamp(step, -160, 160) * 0.0014), under(e.clientX, e.clientY));
+    zoom(Math.exp(clamp(step, -160, 160) * 0.0014 * c.feel.zoom), under(e.clientX, e.clientY));
   }, { passive: false });
-  addEventListener('keydown', (e) => { const k = KEYS[e.key.toLowerCase()]; if (!k || e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT/.test(e.target.tagName) || document.body.classList.contains('intro')) return; if (e.key.startsWith('Arrow')) e.preventDefault(); if (!c.held.size) settle(); c.held.add(k); c.started?.(); });
+  addEventListener('keydown', (e) => { const k = KEYS[e.key.toLowerCase()]; if (!k || e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT/.test(e.target.tagName) || document.body.classList.contains('intro') || document.querySelector('dialog[open]')) return; if (e.key.startsWith('Arrow')) e.preventDefault(); if (!c.held.size) settle(); c.held.add(k); c.started?.(); });
   addEventListener('keyup', (e) => c.held.delete(KEYS[e.key.toLowerCase()]));
 
   // True if this lift of the finger or button was a clean tap: one finger, quick, and barely moved.
@@ -111,14 +113,14 @@ export function cameraControls(camera, canvas) {
   c.update = (dt = 0.016) => {
     const h = c.held, has = (a, b) => (h.has(a) ? 1 : 0) - (h.has(b) ? 1 : 0);
     if (h.size) {
-      const go = range() * 0.9 * dt, a = heading(), x = has('right', 'left'), y = has('up', 'down');
+      const go = range() * 0.9 * dt * c.feel.pan, a = heading(), x = has('right', 'left'), y = has('up', 'down');
       if (x || y) {
         slide((x * Math.cos(a) - y * Math.sin(a)) * go, (-x * Math.sin(a) - y * Math.cos(a)) * go);
         const rise = (heightAt(c.target.x, c.target.z) - c.target.y) * (1 - Math.exp(-4 * dt));     // follow the ground up and down
         c.target.y += rise; camera.position.y += rise;
       }
-      if (has('turnL', 'turnR') || has('tiltUp', 'tiltDown')) orbit(has('turnL', 'turnR') * -1.4 * dt, has('tiltUp', 'tiltDown') * -0.9 * dt);
-      if (has('in', 'out')) zoom(Math.exp(-has('in', 'out') * 1.4 * dt));
+      if (has('turnL', 'turnR') || has('tiltUp', 'tiltDown')) orbit(has('turnL', 'turnR') * -1.4 * dt * c.feel.turn, has('tiltUp', 'tiltDown') * -0.9 * dt * c.feel.turn);
+      if (has('in', 'out')) zoom(Math.exp(-has('in', 'out') * 1.4 * dt * c.feel.zoom));
     }
     if (!fingers.size && drift.lengthSq() > 25) { slide(drift.x * dt, drift.z * dt); drift.multiplyScalar(Math.exp(-5 * dt)); }
     camera.lookAt(c.target);

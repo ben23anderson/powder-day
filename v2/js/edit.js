@@ -4,10 +4,11 @@
 import * as T from '../vendor/three.js';
 import { heightAt, curve, trailProfile, lerp } from './terrain.js';
 import { view, pickGround, plantForest } from './scene.js';
-import { state, steepest, rate, liftTopNear, liftsNear, onTrail } from './resort.js';
+import { state, save, steepest, rate, liftTopNear, liftsNear, onTrail } from './resort.js';
 import { sendAway } from './skiers.js';
 import { LIFTS, BUILDINGS, LEVELS } from './data.js';
 import { ribbon, ring, wipe } from './draw.js';
+import { drawPark, featPrice, featSpot, settleFeat, span } from './park.js';
 import { $, ui, money, toast, drawTray } from './ui.js';
 
 // ------------------------------------------------------------ what things are worth
@@ -16,12 +17,12 @@ export const trailPrice = (line, width) => line.length * 6 * width;
 /** @private */
 function worth() {
   return state.lifts.reduce((n, l) => n + liftPrice(l.type, l.x0, l.z0, l.x1, l.z1), 0)
-    + state.trails.reduce((n, t) => n + trailPrice(curve(t.pts), t.width), 0)
+    + state.trails.reduce((n, t) => n + trailPrice(curve(t.pts), t.width) + (t.feats || []).reduce((c, f) => c + featPrice(f), 0), 0)
     + state.buildings.reduce((n, b) => n + BUILDINGS[b.type].cost, 0);
 }
 
 // ------------------------------------------------------------ undo
-const KEEP = { lifts: ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open'], trails: ['name', 'width', 'groom', 'open', 'pts'], buildings: ['type', 'x', 'z', 'rot'] };
+const KEEP = { lifts: ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open'], trails: ['name', 'width', 'groom', 'open', 'pts', 'feats'], buildings: ['type', 'x', 'z', 'rot'] };
 export const past = { undo: [], redo: [] };
 /** @private */
 const copy = (o, fields) => structuredClone(Object.fromEntries(fields.map((f) => [f, o[f]])));
@@ -39,6 +40,24 @@ export function change(label, fn) {
   past.undo.push(was); past.redo = [];
   if (past.undo.length > 60) past.undo.shift();
   settle(was, value);
+}
+// Park features sit on top of the snow, so shaping one skips recutting the mountain. `begin` marks the undo point
+// when a slider or drag starts, and `commit` settles the money when it ends.
+let open = null;
+export function begin(label) { open ||= { was: take(label), value: worth() }; }
+export function commit(t) {
+  if (!open) return;
+  const { was, value } = open, more = worth() - value;
+  open = null;
+  if (more > Math.max(0, state.cash)) {
+    for (const [o, v] of was.lists.trails) if (o === t) t.feats = structuredClone(v.feats || []);
+    drawPark(t); makeGrips(); drawTray();
+    return toast(`That needs ${money(more)}, more than you have.`);
+  }
+  state.cash -= more;
+  past.undo.push(was); past.redo = [];
+  if (past.undo.length > 60) past.undo.shift();
+  drawPark(t); makeGrips(); drawTray(); drawHist(); save();
 }
 /** @private Pay or refund the difference, and find a new plan for anyone using something that moved or went. */
 function settle(was, value) {
@@ -105,7 +124,8 @@ export function makeGrips() {
   layer = $('handles');
   const p = ui.pick, add = (kind, x, z, i, name) => ({ kind, x, z, i, name });
   grips = [];
-  if (sketchGrip.pts) grips = sketchGrip.pts.map((q, i) => add('dot', q.x, q.z, i, 'Point'));
+  if (ui.tool === 'park') grips = ui.park.feats.map((f, i) => { const q = featSpot(ui.park, f); return { ...add('feat', q.x, q.z, i, `Feature ${i + 1}`), f }; });
+  else if (sketchGrip.pts) grips = sketchGrip.pts.map((q, i) => add('dot', q.x, q.z, i, 'Point'));
   else if (p && ui.tool === 'look' && !state.night) {
     if (p.kind === 'trails') {
       const P = p.item.pts, n = P.length - 1;
@@ -119,8 +139,8 @@ export function makeGrips() {
   }
   layer.replaceChildren(...grips.map((g) => {
     const el = document.createElement('button');
-    el.className = `${g.kind}${g.kind === 'dot' && ui.bend === g.i && !sketchGrip.pts ? ' on' : ''}`; el.setAttribute('aria-label', g.name); el.title = g.name;
-    el.innerHTML = { move: '<svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>', turn: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg>', plus: '<i>+</i>' }[g.kind] || '<i></i>';
+    el.className = `${g.kind}${g.kind === 'dot' && ui.bend === g.i && !sketchGrip.pts ? ' on' : ''}${g.f && g.i === ui.feat ? ' on' : ''}`; el.setAttribute('aria-label', g.name); el.title = g.name;
+    el.innerHTML = { move: '<svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>', turn: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg>', plus: '<i>+</i>', feat: `<i>${g.i + 1}</i>` }[g.kind] || '<i></i>';
     g.el = el;
     el.addEventListener('pointerdown', (e) => grab(e, g));
     return el;
@@ -166,6 +186,18 @@ function grab(e, g) {
 /** @private Show the change while the finger is still down. Nothing is cut until it lifts. */
 function drag(p) {
   const { g } = draft;
+  if (g.f) {                         // slide a park feature along its run
+    const t = ui.park, near = t.line.reduce((b, q, i) => { const d = Math.hypot(q[0] - p.x, q[1] - p.z); return d < b[0] ? [d, i] : b; }, [1e9, 0])[1];
+    begin('slide a feature');
+    const at = settleFeat(t, g.f, t.dist[near] - span(t, g.f) / 2);
+    if (at === null) return;
+    g.f.at = at;
+    drawPark(t);
+    ui.feat = t.feats.indexOf(g.f);
+    const q = featSpot(t, g.f);
+    g.x = q.x; g.z = q.z;
+    return drawTray();
+  }
   if (sketchGrip.pts) { g.x = p.x; g.z = p.z; sketchGrip.pts[g.i] = p; return sketchGrip.moved(); }
   const { kind, item } = ui.pick, out = view.draft ||= new T.Group();
   view.scene.add(out);
@@ -214,6 +246,7 @@ function drag(p) {
 /** @private */
 function drop() {
   const d = draft, { g } = d;
+  if (g.f) { draft = null; view.still = false; ui.feat = ui.park.feats.indexOf(g.f); if (d.moved) commit(ui.park); makeGrips(); return drawTray(); }
   if (sketchGrip.pts) { draft = null; view.still = false; return makeGrips(); }
   if (!d.moved) {                    // a tap picks a bend, so it can be removed
     cancelDrag();

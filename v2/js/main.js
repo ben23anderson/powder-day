@@ -5,11 +5,12 @@ import { view, setupScene, buildGround, updateSky, pickGround } from './scene.js
 import { skierMesh, catModel, buildingModel, windows } from './models.js';
 import { state, loadResort, loadSaved, saved, save, rebuild, openTrails } from './resort.js';
 import { ribbon, ring, wipe } from './draw.js';
-import { past, setupEdit, forget, change, undo, redo, liftPrice, trailPrice, siteProblem, liftProblem, trailFacts, trailRibbon, snapTop, makeGrips, placeGrips, sketchGrip, cancelDrag, dragging, removeBend, strokeStart, strokeAt, strokeEnd } from './edit.js';
-import { crowd, stepCrowd, drawCrowd, onHill, FIG } from './skiers.js';
+import { past, setupEdit, forget, change, undo, redo, liftPrice, trailPrice, siteProblem, liftProblem, trailFacts, trailRibbon, snapTop, makeGrips, placeGrips, sketchGrip, cancelDrag, dragging, removeBend, begin, commit, strokeStart, strokeAt, strokeEnd } from './edit.js';
+import { FEATS, newFeat, drawPark, featSpot, span, studyPark } from './park.js';
+import { crowd, stepCrowd, drawCrowd, sendRider, onHill, FIG } from './skiers.js';
 import { openDay, stepEconomy, closeDay, nextMorning, priceMood } from './economy.js';
 import { LIFTS, BUILDINGS, LEVELS, RESORTS, STAGES, PLAZA } from './data.js';
-import { $, ui, money, drawTop, drawSpeed, drawPanel, drawDock, drawTray, drawLegend, drawReport, lineText, priceNote, toast } from './ui.js';
+import { $, ui, money, drawTop, drawSpeed, drawPanel, drawDock, drawTray, drawParkFigures, drawLegend, drawReport, lineText, priceNote, toast } from './ui.js';
 import { paintLens, conditionName } from './lenses.js';
 
 const TRAIL_NAMES = ['Cornice', 'Backlight', 'Cold Smoke', 'Tumbleweed', 'Ptarmigan', 'Second Cup', 'Lost Glove', 'Moose Drool', 'Afterglow', 'Switchback', 'Ghost Pine', 'Last Call'];
@@ -179,6 +180,7 @@ function drawRibbons() {
   if (p?.kind === 'trails') view.ribbons.add(ribbon(p.item.line, p.item.width * 0.5, () => mark));
   if (p?.kind === 'lifts') view.ribbons.add(ribbon(curve([[p.item.x0, p.item.z0], [p.item.x1, p.item.z1]]), 9, () => mark));
   if (p?.kind === 'buildings' && ui.tool === 'look') view.ribbons.add(ribbon(ring(p.item, BUILDINGS[p.item.type].r), 3, () => mark));
+  if (ui.park && ui.feat == null) view.ribbons.add(ribbon(ui.park.line, 1.5, () => mark));
   if (ui.lens === 'map') for (const t of state.trails) view.ribbons.add(ribbon(t.line, 9, () => (t.open && !t.dead ? LEVELS[t.level].color : '#d93f12')));
   view.scene.add(view.ribbons);
 }
@@ -189,6 +191,7 @@ function setTool(tool) {
   cancelDrag();
   ui.tool = tool; ui.bend = null;
   if (tool !== 'look') ui.pick = null;
+  if (tool !== 'park') ui.park = null;
   ui.kind = { lift: 'double', trail: 36, building: 'lodge', trees: 'plant' }[tool];
   // One finger paints with the tree brush, so moving the view takes two.
   view.controls.touches.ONE = tool === 'trees' ? null : T.TOUCH.PAN; view.controls.mouseButtons.LEFT = tool === 'trees' ? null : T.MOUSE.PAN;
@@ -205,13 +208,37 @@ const siting = () => ui.tool === 'building';
 /** @private Select a building, lift or trail, or clear the selection. */
 function pick(kind, item) { ui.pick = item ? { kind, item } : null; ui.bend = null; if (item) document.body.classList.remove('panel'); drawTray(); drawRibbons(); makeGrips(); }
 
+/** @private Open the park builder on a run. */
+function openPark(t) {
+  if (!t) return toast('Cut a trail first, then turn it into a park.');
+  setTool('look'); ui.pick = null;
+  ui.park = t; ui.feat = null; ui.tool = 'park';
+  drawDock(); makeGrips(); drawTray(); drawRibbons();
+  const p = t.line[(t.line.length * 0.45) | 0];
+  flyTo(p[0], p[1], innerWidth < 700 ? 520 : 400, 0.62, 0.25);
+}
+/** @private The run already used as a park, or the one that would take a jump best. */
+const bestRun = () => openTrails().find((t) => t.feats.length) || openTrails().filter((t) => t.level < 2).sort((a, b) => b.width - a.width)[0] || state.trails[0];
+/** @private Look at the selected feature from below and to the side, where its shape shows. It sits above the tray, not behind it. */
+function lookFeat() {
+  const f = ui.park.feats[ui.feat], p = featSpot(ui.park, f), size = Math.max(70, span(ui.park, f) * 1.1) * (innerWidth < 700 ? 1.5 : 1), y = heightAt(p.x, p.z);
+  let ax = p.dx * 0.75 + p.dz, az = p.dz * 0.75 - p.dx;
+  const l = Math.hypot(ax, az), hidden = $('tray').offsetHeight / innerHeight;
+  ax /= l; az /= l;
+  const slip = size * hidden * 0.75;      // aim nearer the camera, which lifts the feature up the screen
+  goal.at.set(p.x + ax * slip, y - slip * 0.3, p.z + az * slip);
+  goal.pos.set(goal.at.x + ax * size, y + size * 0.62, goal.at.z + az * size);
+  goal.on = true;
+  drawRibbons();
+}
+
 /** @private Carry out a change to the hill. Skiers keep skiing, so remember how many are on each run. */
 function reshape() {
   for (const t of state.trails) t.kept = t.count || 0;
   rebuild();
   for (const t of state.trails) t.count = t.kept;
   if (ui.pick && !state[ui.pick.kind].includes(ui.pick.item)) ui.pick = null;
-  makeLabels(); makeGrips(); if (ui.tool === 'look') drawTray(); else drawSketch(); paintLens(ui.lens); drawTop(); drawPanel(); save();
+  makeLabels(); makeGrips(); if (ui.park && !state.trails.includes(ui.park)) setTool('look'); if (ui.tool === 'look') drawTray(); else drawSketch(); paintLens(ui.lens); drawTop(); drawPanel(); save();
 }
 
 /** @private Price the sketch and explain it in words a mountain manager would use. */
@@ -241,7 +268,7 @@ function drawSketch() {
   if (sketch.tag) { sketch.tag.el.remove(); sketch.tag = null; }
   sketchGrip.pts = ['lift', 'trail'].includes(ui.tool) && sketch.pts.length ? sketch.pts : null;
   if (!dragging()) makeGrips();
-  if (['look', 'views', 'trees'].includes(ui.tool)) return drawTray();
+  if (['look', 'views', 'trees', 'park'].includes(ui.tool)) return drawTray();
   const tip = { ...plan(), placing: !siting() && sketch.pts.length > 0 }, all = sketch.hover ? [...sketch.pts, sketch.hover] : sketch.pts;
   sketch.tip = tip;
   if (siting() && sketch.pts.length) {
@@ -335,6 +362,7 @@ function listen() {
   canvas.addEventListener('pointerup', (e) => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
     if (ui.tool === 'trees') return;
+    if (ui.tool === 'park') { const [k, t] = hit(e.clientX, e.clientY); if (k === 'trails' && t) openPark(t); return; }
     if (ui.tool === 'views') return setTool('look');
     if (ui.tool === 'look') return state.night ? undefined : pick(...hit(e.clientX, e.clientY));
     const p = pickGround(e.clientX, e.clientY);
@@ -343,8 +371,11 @@ function listen() {
     sketch.pts.push(snap(p)); sketch.hover = null; drawSketch();
   });
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b) { act[b.dataset.do](b.dataset.v, b.dataset.k); if ($('page').contains(document.activeElement)) document.activeElement.blur(); } });
-  document.addEventListener('input', (e) => { if (e.target.id === 'price') { state.price = +e.target.value; $('priceNow').textContent = `$${state.price}`; $('priceNote').textContent = priceNote(); } });
-  document.addEventListener('change', (e) => { if (e.target.id === 'price') e.target.blur(); if (e.target.id === 'rename') { ui.pick.item.name = e.target.value.trim() || ui.pick.item.name; makeLabels(); drawPanel(); } });
+  document.addEventListener('input', (e) => {
+    const key = e.target.dataset.feat;
+    if (key) { begin(`shape a ${FEATS[ui.park.feats[ui.feat].k].name.toLowerCase()}`); ui.park.feats[ui.feat][key] = +e.target.value; drawPark(ui.park); drawParkFigures(); view.shadowAge = 99; } if (e.target.id === 'price') { state.price = +e.target.value; $('priceNow').textContent = `$${state.price}`; $('priceNote').textContent = priceNote(); } });
+  document.addEventListener('change', (e) => {
+    if (e.target.dataset.feat) { e.target.blur(); commit(ui.park); } if (e.target.id === 'price') e.target.blur(); if (e.target.id === 'rename') { ui.pick.item.name = e.target.value.trim() || ui.pick.item.name; makeLabels(); drawPanel(); } });
   document.addEventListener('keydown', (e) => {
     if (document.body.classList.contains('intro')) return;
     if (e.target.tagName === 'INPUT' && e.target.type === 'text') { if (e.key === 'Enter') e.target.blur(); return; }
@@ -363,7 +394,25 @@ const act = {
   tool(v) {
     if (v === ui.tool && v === 'views') return setTool('look');
     if (state.night && v !== 'look') return toast('Wait for morning to build.');
+    if (v === 'park') return openPark(ui.pick?.kind === 'trails' ? ui.pick.item : bestRun());
     setTool(v);
+  },
+  park() { openPark(ui.pick.item); },
+  addFeat(v) {
+    const t = ui.park, f = newFeat(t, v);
+    if (!f) return toast(`There’s no room for ${v === 'rail' ? 'a box' : v === 'roller' ? 'rollers' : `a ${FEATS[v].name.toLowerCase()}`} on ${t.name}. Try ${v === 'pipe' ? 'a longer or steeper' : 'another'} run.`);
+    begin(`add a ${FEATS[v].name.toLowerCase()}`);
+    t.feats.push(f); studyPark(t); ui.feat = t.feats.indexOf(f);
+    commit(t);
+    lookFeat();
+  },
+  dropFeat() { const t = ui.park; begin('remove a feature'); t.feats.splice(ui.feat, 1); ui.feat = null; commit(t); },
+  shutFeat() { ui.feat = null; makeGrips(); drawTray(); drawRibbons(); },
+  rider() {
+    const t = ui.park, f = t.feats[ui.feat];
+    if (!ui.speed) act.speed(1);
+    lookFeat();
+    sendRider(t, f, (s, h) => toast(`${s.name}, ${['beginner', 'intermediate', 'expert'][s.skill]}: ${{ clean: 'landed it clean!', sketchy: 'wobbled, but rode it out.', crash: h.path?.zone === 'short' ? 'came up short and crashed.' : 'crashed.' }[h.end]}`));
   },
   kind(v) { ui.kind = ui.tool === 'trail' ? +v : v; drawSketch(); },
   brush(v) { ui.brush = +v; drawTray(); },

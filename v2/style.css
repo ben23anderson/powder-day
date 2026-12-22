@@ -154,3 +154,14 @@ input[type=range]{width:100%;height:44px;accent-color:var(--patrol);margin:0}
 .kinds.slim{margin-top:10px}.kinds.slim button{flex:1 0 132px;padding:8px 12px 6px}.kinds.slim button.on:disabled{opacity:1}.acts .gap{flex:0 0 12px}
 @media(max-width:860px){#hist{right:8px;top:112px}#legend{right:112px;top:112px}#dock button{padding:0 8px}.kinds.slim button{flex-basis:112px}}
 @media(max-width:430px){#dock button{padding:0 6px}}
+
+/* park builder */
+#handles .feat i{width:28px;height:28px;border:3px solid #fff;background:#2f73d8;color:#fff;display:grid;place-items:center;font-size:14px;font-weight:800;line-height:1}
+#handles .feat.on i{background:var(--patrol)}
+.shape{display:grid;grid-template-columns:1fr 1fr;gap:4px 20px}
+.sliders{align-self:start}.sliders label{display:block}.sliders span{display:flex;justify-content:space-between;font-size:14px;font-weight:400}.sliders b{font-weight:800}
+.sliders input{height:30px}
+.flight{display:block;width:100%;height:96px;border-radius:6px;background:#eef4f8}
+.meter{display:grid;grid-template-columns:72px 1fr;align-items:center;font-size:14px;font-weight:400;margin-top:4px}.meter .bar{margin:0}
+#figures2 .facts{font-size:14px;margin-top:4px;line-height:1.3}#tray>.bar{margin-top:8px}
+@media(max-width:860px){.shape{gap:4px 12px}.sliders input{height:36px}.flight{height:70px}.meter{grid-template-columns:62px 1fr}}

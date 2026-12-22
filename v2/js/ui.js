@@ -5,6 +5,7 @@ import { fairPrice, demand, goals, loanLimit, parkingCap, COSTS, DAY_SPEED } fro
 import { LIFTS, BUILDINGS, LEVELS, STAGES } from './data.js';
 import { LENSES, conditionName, FOOD_REACH } from './lenses.js';
 import { liftPrice } from './edit.js';
+import { FEATS, sizeText, featPrice, featText, featUpkeep, sideView, signOf } from './park.js';
 
 export const $ = (id) => document.getElementById(id);
 export const ui = { tab: 'mountain', speed: 1, labels: 'all', lens: null, pick: null };
@@ -78,11 +79,12 @@ export function drawPanel() {
 const ICON = {
   look: 'M5 3l14 8-6 2-2 6z',
   lift: 'M3 8 21 3M12 5.5V11M7 11h10v5H7zM7 19h10', trail: 'M14 3c-6 3 4 6-2 9s-6 5-1 9M19 3c-5 4 4 6-1 10s-6 4-3 8', building: 'M3 12 12 4l9 8M6 10v10h12V10M10 20v-5h4v5',
+  park: 'M2 19c5 0 7-2 9-8l2 0v8h9M14 8l5-3M17 3l3 3',
   trees: 'M12 3l6 8h-4l5 7H5l5-7H6zM12 18v3',
   views: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14'
 };
 export function drawDock() {
-  $('dock').innerHTML = [['look', 'Select'], ['lift', 'Lift'], ['trail', 'Trail'], ['building', 'Building'], ['trees', 'Trees'], ['views', 'Views']]
+  $('dock').innerHTML = [['look', 'Select'], ['lift', 'Lift'], ['trail', 'Trail'], ['building', 'Build'], ['park', 'Park'], ['trees', 'Trees'], ['views', 'Views']]
     .map(([k, n]) => `<button data-do="tool" data-v="${k}" class="${ui.tool === k ? 'on' : ''} ${k === 'views' ? 'cut' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>${n}</button>`).join('');
 }
 
@@ -90,11 +92,12 @@ export function drawDock() {
 // `tip` is live guidance for a build: { text, bad, ok } where ok is the confirm button's label.
 export function drawTray(tip) {
   if (document.activeElement?.id === 'rename') return;   // don't redraw under someone's typing
-  const t = $('tray'), html = ui.tool === 'trees' ? treesHtml() : ui.tool === 'views' ? viewsHtml() : ui.tool !== 'look' ? buildHtml(tip) : ui.pick ? pickHtml(ui.pick) : '';
+  const t = $('tray'), html = ui.tool === 'park' ? parkHtml() : ui.tool === 'trees' ? treesHtml() : ui.tool === 'views' ? viewsHtml() : ui.tool !== 'look' ? buildHtml(tip) : ui.pick ? pickHtml(ui.pick) : '';
   const row = t.querySelector('.kinds'), was = row ? row.scrollLeft : 0;
   t.hidden = !html;
   t.innerHTML = html;
   if (t.querySelector('.kinds')) t.querySelector('.kinds').scrollLeft = was;
+  if (ui.tool === 'park') drawParkFigures();
 }
 
 /** @private */
@@ -115,6 +118,28 @@ function viewsHtml() {
   return `<h3>Color the mountain by</h3><div class="kinds"><button data-do="lens" data-v="" class="${ui.lens ? '' : 'on'}">Normal<small>Just the snow</small></button>${Object.entries(LENSES).map(([k, l]) => `<button data-do="lens" data-v="${k}" class="${ui.lens === k ? 'on' : ''}">${l.name}<small>${l.note}</small></button>`).join('')}</div>
   <h3>Look from</h3>${pills('camera', undefined, [['front', 'Front'], ['above', 'Overhead'], ['village', 'Village'], ['summit', 'Summit']])}
   <h3>Labels</h3>${pills('labels', ui.labels, [['all', 'Everything'], ['lifts', 'Lifts only'], ['off', 'None']])}`;
+}
+
+/** @private The park builder: what's on the run, or the sliders for one feature. */
+function parkHtml() {
+  const t = ui.park, f = t.feats[ui.feat];
+  const add = `<div class="kinds slim">${Object.entries(FEATS).map(([k, d]) => `<button data-do="addFeat" data-v="${k}" ${d.stage > state.stage ? 'disabled' : ''}>+ ${d.name}<small>${d.stage > state.stage ? `Unlocks at ${STAGES[d.stage].name}` : d.note}</small></button>`).join('')}</div>`;
+  if (!f) {
+    const n = t.tally, tries = n.clean + n.sketchy + n.crash;
+    return `<div class="headline"><div><h2>${t.name} park${t.park ? `: ${t.park.word}` : ''}</h2><p class="facts">${t.park ? `${t.park.tip}${tries ? ` Today ${Math.round(n.clean / tries * 100)}% of ${tries} tries landed clean.` : ''}` : 'Add a feature to start. It lands where the slope suits it. Tap another run to switch.'}</p></div><button class="x" data-do="tool" data-v="look" aria-label="Close the park builder">×</button></div>${t.park ? `<div class="bar" title="Park score"><i style="width:${t.park.score}%"></i></div>` : ''}${add}`;
+  }
+  return `<div class="headline"><div><h2 id="featName"></h2></div><button class="x" data-do="shutFeat" aria-label="Back to the whole park">×</button></div>
+  <div class="shape"><div class="sliders">${FEATS[f.k].sliders.map(([key, name, lo, hi, step]) => `<label><span>${name}<b id="v_${key}"></b></span><input type="range" data-feat="${key}" min="${lo}" max="${hi}" step="${step}" value="${f[key]}"></label>`).join('')}</div><div id="figures2"></div></div>
+  <div class="acts"><button class="main" data-do="rider">Send a rider</button><button class="danger" data-do="dropFeat">Remove</button></div>`;
+}
+// The live figures beside the sliders. They change as you drag, while the sliders themselves stay put.
+export function drawParkFigures() {
+  const f = ui.park.feats[ui.feat];
+  if (!f || !$('figures2')) return;
+  $('featName').textContent = `${FEATS[f.k].name}, size ${signOf(f)}`;
+  for (const [key, , , , , unit] of FEATS[f.k].sliders) $(`v_${key}`).textContent = sizeText(f[key], unit);
+  const bar = (n, v) => `<div class="meter"><span>${n}</span><div class="bar"><i style="width:${v * 10}%"></i></div></div>`;
+  $('figures2').innerHTML = `${sideView(f)}<p class="facts">${featText(f)}</p>${f.fault ? `<p class="facts bad">${f.fault}</p>` : ''}${bar('Thrill', f.thrill)}${bar('Difficulty', f.hard)}<p class="facts">Worth ${money(featPrice(f))}, ${money(featUpkeep(f))} a night to shape.</p>`;
 }
 
 /** @private */
@@ -138,6 +163,7 @@ function pickHtml({ kind, item }) {
     const list = kind === 'lifts' ? Object.entries(LIFTS).map(([k, d]) => [k, d.name, d.stage > state.stage ? `Unlocks at ${STAGES[d.stage].name}` : k === now ? `${d.seats} seats` : `${price(k) > 0 ? '+' : ''}${money(price(k))}`, d.stage > state.stage])
       : [[26, 'Narrow'], [36, 'Standard'], [48, 'Boulevard']].map(([k, n]) => { const d = (k - item.width) * item.line.length * 6; return [k, n, Math.abs(d) < 1 ? `${k} m wide` : `${d > 0 ? '+' : ''}${money(d)}`]; });
     chips = `<div class="kinds slim">${list.map(([k, n, note, shut]) => `<button data-do="upgrade" data-v="${k}" class="${k === now ? 'on' : ''}" ${shut || k === now ? 'disabled' : ''}>${n}<small>${note}</small></button>`).join('')}</div>`;
+    if (kind === 'trails') acts.push(`<button class="main" data-do="park">${item.feats.length ? `Park: ${item.park.word}` : 'Build a park here'}</button>`);
     if (ui.bend != null) acts.push('<button class="main" data-do="removeBend">Remove this bend</button>');
     acts.push(`<button data-do="pickOpen" class="${item.open ? 'on' : ''}">${item.open ? 'Open' : 'Closed'}</button>`);
     if (kind === 'trails') acts.push(`<button data-do="pickGroom" class="${item.groom ? 'on' : ''}">${item.groom ? 'Groomed nightly' : 'Left natural'}</button>`);

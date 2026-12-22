@@ -3,6 +3,7 @@ import * as T from '../vendor/three.js';
 import { terrain, HALF, SIZE, heightAt, gradeAt, gradePad, gradeTrail, curve, shade, clamp, lerp, rng } from './terrain.js';
 import { view, refreshGround, paintSurface, plantForest } from './scene.js';
 import { buildingModel, liftModel, lampPosts, plazaModel, carMesh } from './models.js';
+import { drawParks } from './park.js';
 import { LIFTS, BUILDINGS, PLAZA, ROAD, CHALETS, RESORTS } from './data.js';
 
 export const state = { lifts: [], trails: [], buildings: [] };
@@ -15,7 +16,7 @@ const KEY = 'powder-day-v2', PLAIN = ['stage', 'cash', 'debt', 'reputation', 'pr
 export function save() {
   const bare = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
   const data = { ...bare(state, PLAIN), date: state.date.toISOString(), trees: [...state.trees].map((v, i) => (v ? [i, v] : 0)).filter(Boolean),
-    lifts: state.lifts.map((l) => bare(l, ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open'])), trails: state.trails.map((t) => bare(t, ['name', 'width', 'groom', 'open', 'pts', 'passes'])), buildings: state.buildings.map((b) => bare(b, ['type', 'x', 'z', 'rot'])) };
+    lifts: state.lifts.map((l) => bare(l, ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open'])), trails: state.trails.map((t) => bare(t, ['name', 'width', 'groom', 'open', 'pts', 'passes', 'feats'])), buildings: state.buildings.map((b) => bare(b, ['type', 'x', 'z', 'rot'])) };
   try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* private browsing: play on without saving */ }
 }
 export function saved() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }
@@ -52,6 +53,7 @@ export function rebuild() {
   state.lifts.forEach(layLift);
   state.trails.forEach(measureTrail);
   connect();
+  drawParks(state.trails);
   refreshGround();
   const lots = state.buildings.filter((b) => b.type === 'parking');
   const pads = state.buildings.filter((b) => b.type !== 'parking').map((b) => ({ x: b.x, z: b.z, r: BUILDINGS[b.type].r + 8 }));
@@ -169,6 +171,8 @@ function measureTrail(t) {
   t.y = t.line.map((p) => heightAt(p[0], p[1]));
   t.length = 0;
   t.step = t.line.map((p, i) => { const s = i ? near(p[0], p[1], ...t.line[i - 1]) : 0; t.length += s; return s; });
+  let far = 0;
+  t.dist = t.step.map((s) => (far += s));
   t.drop = t.y[0] - t.y[t.y.length - 1];
   t.steep = steepest(t.line, t.y);
   t.level = rate(t.steep);

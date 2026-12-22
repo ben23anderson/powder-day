@@ -4,6 +4,7 @@
 import { state, countOf, openTrails } from './resort.js';
 import { crowd, FIG, averageMood, clearCrowd } from './skiers.js';
 import { LIFTS, BUILDINGS, STAGES } from './data.js';
+import { featUpkeep } from './park.js';
 import { clamp, rng } from './terrain.js';
 
 const LINES = { tickets: 0, food: 0, lessons: 0, rooms: 0, lifts: 0, staff: 0, grooming: 0, snow: 0, upkeep: 0, interest: 0 };
@@ -18,6 +19,7 @@ export function fairPrice() {
   let worth = 12;
   for (const l of state.lifts) if (l.open) worth += LIFTS[l.type].worth;
   for (const t of openTrails()) worth += (2.2 + (t.groom ? 0.5 : 0)) * Math.min(1, t.length / 600) + t.length / 900;
+  worth += Math.max(0, ...openTrails().map((t) => (t.park ? t.park.score / 9 : 0)));
   // A second lodge or hotel adds less than the first.
   const seen = {};
   for (const b of state.buildings) { seen[b.type] = (seen[b.type] || 0) + 1; worth += BUILDINGS[b.type].worth / seen[b.type]; }
@@ -67,7 +69,7 @@ export function stepEconomy(dt) {
 export function closeDay() {
   const t = state.today, km = openTrails().filter((r) => r.groom).reduce((s, r) => s + r.length, 0) / 1000, guests = Math.round(state.arrived);
   t.staff = 2200 + guests * [9, 22, 36, 62][state.stage];
-  t.grooming = km * 620;
+  t.grooming = km * 620 + openTrails().reduce((s, r) => s + r.feats.reduce((n, f) => n + featUpkeep(f), 0), 0);
   t.snow = state.snowmaking ? 900 + openTrails().reduce((s, r) => s + r.length, 0) * 1.1 : 0;
   t.interest = state.debt * 0.0012;
   t.rooms = countOf('hotel') * BUILDINGS.hotel.beds * clamp(0.3 + state.reputation / 150, 0, 0.96) * [90, 120, 170, 240][state.stage];

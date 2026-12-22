@@ -3,6 +3,7 @@
 import * as T from '../vendor/three.js';
 import { heightAt, clamp, lerp, rng } from './terrain.js';
 import { state, ropeAt, liftsNear } from './resort.js';
+import { ridePark } from './park.js';
 import { LIFTS, BUILDINGS, PLAZA } from './data.js';
 import { FLEET, JACKET_COLORS } from './models.js';
 import { sampleCrowd, clearHeat, condition, FOOD_REACH } from './lenses.js';
@@ -19,7 +20,7 @@ export function clearCrowd() {
   Object.assign(crowd, { list: [], due: 0, joined: 0, scores: [], lineTime: 0, rides: 0, skied: 0, sampled: 0 });
   clearHeat();
   for (const l of state.lifts) { l.queue = []; l.chairs.forEach((c) => { c.riders = []; }); }
-  for (const t of state.trails) t.count = 0;
+  for (const t of state.trails) { t.count = 0; t.tally = { clean: 0, sketchy: 0, crash: 0 }; }
   for (const b of state.buildings) b.inside = 0;
 }
 
@@ -27,7 +28,7 @@ export function clearCrowd() {
 function arrive(priceMood) {
   const lots = state.buildings.filter((b) => b.type === 'parking'), lot = lots[(rnd() * lots.length) | 0] || PLAZA;
   const odds = SKILL[state.stage], r = rnd(), skill = r < odds[0] ? 0 : r < odds[0] + odds[1] ? 1 : 2;
-  const s = { id: crowd.joined, name: NAMES[(rnd() * NAMES.length) | 0], skill, mood: 68 + priceMood, runs: 0, food: 0, stay: 3 + (rnd() * 5 | 0), wait: 0, thought: 'Just got here. First chair, here I come.', phase: rnd() * 6, pace: 0.85 + rnd() * 0.35, x: lot.x + rnd() * 40 - 20, z: lot.z + rnd() * 20 - 10, y: 0, yaw: 0, roll: 0 };
+  const s = { id: crowd.joined, name: NAMES[(rnd() * NAMES.length) | 0], skill, mood: 68 + priceMood, runs: 0, food: 0, stay: 3 + (rnd() * 5 | 0), wait: 0, thought: 'Just got here. First chair, here I come.', free: rnd() < 0.1 + bestPark() / 500, phase: rnd() * 6, pace: 0.85 + rnd() * 0.35, x: lot.x + rnd() * 40 - 20, z: lot.z + rnd() * 20 - 10, y: 0, yaw: 0, roll: 0 };
   crowd.list.push(s); crowd.joined++;
   toLift(s);
   return s;
@@ -37,7 +38,9 @@ function arrive(priceMood) {
 function moveTo(s, x, z, speed, then, goal) { s.mode = 'move'; s.goal = goal; s.tx = x; s.tz = z; s.speed = speed; s.then = then; }
 
 /** @private How well a run suits this skier. */
-function fit(s, t) { const d = Math.min(t.level, 2) - s.skill; return d === 0 ? 1 : d < 0 ? 0.45 : d === 1 ? 0.14 : 0.01; }
+function fit(s, t) { const d = Math.min(t.level, 2) - s.skill, f = d === 0 ? 1 : d < 0 ? 0.45 : d === 1 ? 0.14 : 0.01; return t.park && s.free ? Math.max(f, 0.3) * (1 + t.park.score / 14) : f; }
+/** @private The best park on the hill, which is what freestyle riders travel for. */
+const bestPark = () => Math.max(0, ...state.trails.filter((t) => t.open && !t.dead && t.park).map((t) => t.park.score));
 /** @private */
 const usable = (l) => (l.starts || []).filter((t) => t.open && !t.dead);
 
@@ -129,11 +132,30 @@ function ski(s, dt) {
   if (s.at >= last) return finishRun(s);
   const [ax, az] = t.line[s.at], [bx, bz] = t.line[s.at + 1], len = t.step[s.at + 1] || 1, k = s.part / len, dx = (bx - ax) / len, dz = (bz - az) / len;
   const swing = (t.width / 2 - 5) * (s.skill === 2 ? 0.5 : 0.85), lane = Math.sin(s.id * 2.4) * (t.width / 2 - 4 - swing * 0.6);
-  s.off = lerp(s.off, Math.sin(s.phase) * swing * 0.7 + lane * 0.5, Math.min(1, dt * 2.2));
+  const park = t.feats.length ? ridePark(s, t, t.dist[s.at] + s.part, rnd, (h) => landed(s, t, h)) : null;
+  if (park) s.off = lerp(s.off, park.off, Math.min(1, dt * (park.quick ? 12 : 3.5)));
+  else s.off = lerp(s.off, Math.sin(s.phase) * swing * 0.7 + lane * 0.5, Math.min(1, dt * 2.2));
   s.x = lerp(ax, bx, k) + dz * s.off; s.z = lerp(az, bz, k) - dx * s.off;
-  s.y = heightAt(s.x, s.z);
-  s.yaw = Math.atan2(dx, dz) + Math.cos(s.phase) * 0.75;
-  s.roll = -Math.sin(s.phase) * 0.35;
+  s.y = heightAt(s.x, s.z) + (park?.up || 0);
+  s.yaw = Math.atan2(dx, dz) + (park ? park.spin : Math.cos(s.phase) * 0.75);
+  s.roll = park ? 0 : -Math.sin(s.phase) * 0.35;
+}
+
+/** @private How a trick ended, and what it did to their day. */
+function landed(s, t, h) {
+  const what = { jump: 'jump', rail: 'rail', roller: 'rollers', pipe: 'half pipe' }[h.f.k];
+  t.tally[h.end]++;
+  if (h.end === 'crash') { s.mode = 'down'; s.left = 5; mood(s, -4, `Ate it on the ${what} on ${t.name}.`); }
+  else mood(s, h.f.thrill * (h.end === 'clean' ? 0.4 : 0.1), h.end === 'clean' ? `Stomped the ${what} on ${t.name}!` : `Nearly lost it on the ${what}.`);
+  if (s.test) crowd.told?.(h);
+}
+// Send someone down to try a feature right now.
+export function sendRider(t, f, told) {
+  const at = Math.max(0, t.dist.findIndex((d) => d > f.at - 60)), skill = f.hard < 3.5 ? 0 : f.hard < 6.5 ? 1 : 2, [x, z] = t.line[at];
+  const s = { id: crowd.joined++, name: NAMES[(rnd() * NAMES.length) | 0], skill, mood: 70, runs: 0, food: 0, stay: 4, wait: 0, thought: 'Watch this.', free: true, test: true, phase: 0, pace: 1, x, z, y: 0, yaw: 0, roll: 0 };
+  crowd.told = (h) => { s.test = false; crowd.told = null; told(s, h); };
+  crowd.list.push(s);
+  startRun(s, t, Math.max(1, at));
 }
 
 /** @private Chairs circle the rope. Passing the bottom loads the line, passing the top lets riders off. */
@@ -174,6 +196,9 @@ export function stepCrowd(dt, priceMood) {
       const dx = s.tx - s.x, dz = s.tz - s.z, d = Math.hypot(dx, dz), go = s.speed * dt;
       if (d <= go) { s.x = s.tx; s.z = s.tz; s.then(); } else { s.x += dx / d * go; s.z += dz / d * go; s.yaw = Math.atan2(dx, dz); s.roll = 0; }
       s.y = heightAt(s.x, s.z);
+    } else if (s.mode === 'down') {
+      s.roll = 1.4; s.y = heightAt(s.x, s.z);
+      if ((s.left -= dt) < 0) { s.mode = 'ski'; s.roll = 0; }
     } else if (s.mode === 'inside' && (s.left -= dt) < 0) {
       s.in.inside--; mood(s, 7, 'Warm again. One more run.');
       if (s.after) { const l = s.after; s.after = null; const r = usable(l); if (r.length) { const t = pickBy(r, (q) => fit(s, q)); moveTo(s, ...t.line[0], 11, () => startRun(s, t), t); } else goHome(s); } else toLift(s);
@@ -188,7 +213,7 @@ export function stepCrowd(dt, priceMood) {
 // Something was removed: anyone using it, or on their way to it, finds another plan.
 export function sendAway(item) {
   for (const s of crowd.list) {
-    const using = (s.mode === 'ski' && s.trail === item) || (['queue', 'ride'].includes(s.mode) && s.lift === item) || (s.mode === 'inside' && s.in === item) || (s.mode === 'move' && s.goal === item);
+    const using = (['ski', 'down'].includes(s.mode) && s.trail === item) || (['queue', 'ride'].includes(s.mode) && s.lift === item) || (s.mode === 'inside' && s.in === item) || (s.mode === 'move' && s.goal === item);
     if (s.after === item) s.after = null;
     if (using) { s.y = heightAt(s.x, s.z); toLift(s); }
   }

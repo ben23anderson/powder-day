@@ -39,7 +39,7 @@ const SCREENS = {
       <div class="starts">${last ? row(now ? ['closeMenu'] : ['open', last.id], now ? `Back to ${last.name}` : `Continue ${last.name}`, about(last), 'main') : ''}
       ${row(['screen', 'new'], 'New resort', 'Shape a mountain and choose where the first lodge goes.', last ? '' : 'main')}
       ${row(['screen', 'resorts'], 'Saved resorts', list.length ? `${list.length} saved in this browser` : 'Import one from a file or a code')}</div>
-      <div class="pair">${row(['screen', 'samples'], 'Sample resorts', '', 'ghost')}${row(['help'], 'Controls', '', 'ghost')}</div>`;
+      <div class="pair">${row(['screen', 'samples'], 'Sample resorts', '', 'ghost')}${row(['help'], 'Controls and sound', '', 'ghost')}</div>`;
   },
   samples: () => `${head('Sample resorts')}<p>See Granite Ridge further along. Each opens as a new save, so your own resorts are safe.</p><div class="starts">${SAMPLES.map(([n, t, i]) => row(['sample', i], n, t)).join('')}</div>`,
   resorts() {
@@ -52,7 +52,7 @@ const SCREENS = {
   new() {
     const own = !!draft.kind;
     return `${head('New resort')}<label class="field">Name<input type="text" id="newName" maxlength="28" value="${draft.name}"></label>
-      <h3>Mountain</h3><div class="acts">${Object.entries(KINDS).map(([k, n]) => pick('kind', k, n, draft.kind === k)).join('')}${pick('kind', '', 'Granite Ridge', !own)}</div>
+      <h3>Mountain</h3><div class="acts">${Object.entries(KINDS).map(([k, n]) => pick('shape', k, n, draft.kind === k)).join('')}${pick('shape', '', 'Granite Ridge', !own)}</div>
       ${own ? `<div class="mix">${SLIDERS.map(([k, n, lo, hi]) => `<label><span>${n}</span><input type="range" min="0" max="9" step="1" value="${draft[k]}" data-land="${k}"><small><span>${lo}</span><span>${hi}</span></small></label>`).join('')}</div>
       <div class="pair"><button data-do="reshuffle" class="ghost">Another like this</button><button data-do="surprise" class="ghost">Surprise me</button></div>` : '<p>The original. It comes with one old chair and two runs, so you can open right away.</p>'}
       <div id="facts" role="status">${facts}</div>
@@ -131,7 +131,7 @@ export const menuActs = {
   sample(v) { start(+v); },
   granite() { start(0, { name: draft.name, free: draft.free }); draft = null; },
   mode(v) { draft.free = !!v; drawMenu(); },
-  kind(v) { draft.kind = v || null; if (!v) draft.name = 'Granite Ridge'; else if (draft.name === 'Granite Ridge') draft.name = any(NAMES); drawMenu(); preview(); },
+  shape(v) { draft.kind = v || null; if (!v) draft.name = 'Granite Ridge'; else if (draft.name === 'Granite Ridge') draft.name = any(NAMES); drawMenu(); preview(); },
   reshuffle() { draft.seed = seed(); drawMenu(); preview(); },
   surprise() { Object.assign(draft, { kind: any(Object.keys(KINDS)), seed: seed(), height: 2 + Math.floor(Math.random() * 7), steep: 1 + Math.floor(Math.random() * 6), trees: 2 + Math.floor(Math.random() * 7) }); drawMenu(); preview(); },
   copyResort(v) { if (!copySave(v)) toast('This browser is out of space for another copy.'); drawMenu(); },

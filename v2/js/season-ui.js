@@ -87,13 +87,13 @@ export function nextLine() {
 }
 // The strip under the top bar while an event is on, or on the morning of one.
 export function drawBanner() {
-  const v = state.event, el = $('event'), show = !!v && !state.night && !document.body.classList.contains('intro');
+  const v = state.event, el = $('event'), show = !!v && !state.night && !(v.over && state.hour > v.to + 1) && !document.body.classList.contains('intro');
   el.hidden = !show;
   if (!show) return;
-  const e = v.e, done = state.hour >= v.to, lead = v.board[0], at = (h) => `${((Math.floor(h) + 11) % 12) + 1}${h % 1 ? ':30' : ''} ${h < 12 ? 'AM' : 'PM'}`;
+  const e = v.e, done = !!v.over, lead = v.board[0], at = (h) => `${((Math.floor(h) + 11) % 12) + 1}${h % 1 ? ':30' : ''} ${h < 12 ? 'AM' : 'PM'}`;
   const call = openCall();
   el.classList.toggle('asks', !!call);
-  const html = call ? `<div><b>${call.text}</b><span>${call.sign} What now?</span></div><div class="acts">${call.picks.map((n, i) => `<button data-do="answer" data-v="${i}">${n}</button>`).join('')}</div>` : `<div><b>${e.name}</b><span>${done ? (lead ? `${lead.name} won with ${lead.text}` : 'What a show') : live() ? (v.field && v.kind !== 'torch' ? `On course: ${v.now || 'getting ready'}${lead ? `. Leader: ${lead.name}, ${lead.text}` : ''}` : 'On now') : `Starts at ${at(e.from)}`}</span></div><button data-do="watch">Watch</button>`;
+  const html = call ? `<div><b>${call.text}</b><span>${call.sign} What now?</span></div><div class="acts">${call.picks.map((n, i) => `<button data-do="answer" data-v="${i}">${n}</button>`).join('')}</div>` : `<div><b>${e.name}</b><span>${done ? (lead ? `${lead.name} won with ${lead.text}. The crowd is off to eat and shop` : 'What a show') : live() ? (v.field && v.kind !== 'torch' ? `On course: ${v.now || 'getting ready'}${lead ? `. Leader: ${lead.name}, ${lead.text}` : ''}` : 'On now') : `Starts at ${at(e.from)}`}</span></div>${done ? '' : '<button data-do="watch">Watch</button>'}`;
   if (el.innerHTML !== html) el.innerHTML = html;
 }
 

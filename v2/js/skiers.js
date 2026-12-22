@@ -7,7 +7,7 @@ import { ridePark } from './park.js';
 import { wayTo, doorOf, lineEnd, findRack, racks } from './paths.js';
 import { ridePrice, tramPrice, tramPull } from './economy.js';
 import { skiable, loading, nightOn, closing, DUSK, patrol, clearPatrol, callPatrol, stepPatrol, parkCover } from './ops.js';
-import { stepEvent, finished, perk, held, reserved, athletes, standsFor } from './events.js';
+import { stepEvent, finished, perk, held, reserved, athletes, standsFor, live } from './events.js';
 import { NAMES_OF_RIDERS, LIFTS, BUILDINGS, specOf, PLAZA } from './data.js';
 import { FLEET, SKIS, JACKET_COLORS } from './models.js';
 import { sampleCrowd, clearHeat, condition, FOOD_REACH } from './lenses.js';
@@ -85,12 +85,50 @@ function spectate(s) {
   const b = standsFor(v.trail).find((q) => (q.inside || 0) < specOf(q).fans / FIG && Math.hypot(q.x - s.x, q.z - s.z) < 900);
   if (!b) return false;
   b.inside = (b.inside || 0) + 1; s.table = b; s.fan = true;
-  moveTo(s, b.x, b.z, 13, () => { s.mode = 'inside'; s.left = 150 + rnd() * 200; s.in = b; }, b);
+  moveTo(s, b.x, b.z, 13, () => {
+    if (!state.event || state.event.over) { b.inside--; s.table = null; return toLift(s); }     // they missed it
+    s.mode = 'inside'; s.left = 150 + rnd() * 200; s.in = b;
+  }, b);
+  return true;
+}
+/** @private Most people leaving on the day of a concert stay in the square until the band is done. */
+function gather(s) {
+  const v = state.event;
+  if (v?.kind !== 'concert' || v.over || s.fan || state.hour < v.from - 1.5 || s.mood < 30 || rnd() < 0.15) return false;
+  const a = rnd() * 6.283, r = 10 + Math.sqrt(rnd()) * PLAZA.r;
+  s.fan = true;
+  walkTo(s, { x: PLAZA.x + Math.cos(a) * r, z: PLAZA.z + Math.sin(a) * r }, () => { s.mode = 'watch'; s.left = rnd() * 40; mood(s, 6, 'Live music in the snow. I’m staying for this.', 'show'); }, null, 12);
+  return true;
+}
+/** @private The show is over. The stands empty over a few minutes, and most people make an afternoon of it. */
+function letOut() {
+  for (const s of crowd.list) {
+    if (s.leaving || s.test) continue;
+    s.stay = Math.max(s.stay, s.runs + 1) + 1;
+    s.treat = s.fan || rnd() < 0.5;
+    if (s.mode === 'inside' && s.in.type === 'stands') s.left = rnd() * 40;
+  }
+}
+/** @private After an event: lunch, the shop or the bar, whichever has room. Then back to skiing. */
+function treat(s) {
+  if (!s.treat) return false;
+  s.treat = false;
+  const first = rnd(), order = first < 0.5 ? [eatOut, browse, visitBar] : first < 0.8 ? [browse, eatOut, visitBar] : [visitBar, eatOut, browse];
+  return order.some((go) => go(s));
+}
+/** @private */
+const eatOut = (s) => maybeEat(s, true);
+/** @private A look round the shop, and something to take home. */
+function browse(s) {
+  const shop = state.buildings.find((b) => specOf(b).rentals && (b.inside || 0) < specOf(b).rentals / 40 && Math.hypot(b.x - s.x, b.z - s.z) < 700);
+  if (!shop) return false;
+  shop.inside = (shop.inside || 0) + 1; s.table = shop;
+  walkTo(s, doorOf(shop), () => { s.mode = 'inside'; s.left = 10 + rnd() * 12; s.in = shop; state.today.rentals += 26 * FIG; }, shop, 11);
   return true;
 }
 /** @private Choose a lift nearby: good runs off the top, short line at the bottom. */
 function toLift(s, reach = 420, onSnow = false) {
-  if (spectate(s)) return;
+  if (spectate(s) || treat(s)) return;
   const lifts = liftsNear(s.x, s.z, s.runs ? reach : 900).filter((l) => loading(l) && usable(l).length);
   if (!lifts.length || (state.hour > 15.5 && !(s.late && nightOn())) || s.runs >= s.stay) return goHome(s);
   const l = pickBy(lifts, (q) => Math.max(...usable(q).map((t) => fit(s, t))) / (1 + lineWait(q) * 0.065) ** 2 * appeal(s, q));
@@ -109,7 +147,7 @@ function visitBar(s) {
 }
 /** @private */
 function goHome(s) {
-  if (s.leaving) return;
+  if (s.leaving || gather(s)) return;
   if (!s.partied && s.mood > 35 && rnd() < 0.35 && visitBar(s)) return;
   s.leaving = true;
   crowd.scores.push(s.mood);
@@ -119,10 +157,11 @@ function goHome(s) {
 }
 
 /** @private Stop for food when hungry and somewhere close has a seat. */
-function maybeEat(s) {
-  if (s.runs < 2 + s.food * 5 || state.hour > (s.late && nightOn() ? 19.5 : 15.3) || rnd() < 0.35) return false;
+function maybeEat(s, treat) {
+  if (!treat && (s.runs < 2 + s.food * 5 || state.hour > (s.late && nightOn() ? 19.5 : 15.3) || rnd() < 0.35)) return false;
   const stops = state.buildings.filter((b) => BUILDINGS[b.type].food && Math.hypot(b.x - s.x, b.z - s.z) < FOOD_REACH);
   const free = stops.find((b) => (b.inside || 0) < specOf(b).seats / FIG);
+  if (!free && treat) return false;
   if (!free) { mood(s, stops.length ? -3 : -4, stops.length ? 'Nowhere to sit for lunch.' : 'Starving. Is there any food up here?', stops.length ? 'seats' : 'food', stops[0] || s.trail); return false; }
   free.inside = (free.inside || 0) + 1; s.food++;
   s.table = free;
@@ -180,7 +219,14 @@ function unload(s, l) {
 /** @private Bottom of a run: join the next one, carry on from a summit, or head for a lift. */
 function finishRun(s) {
   const t = s.trail;
-  if (s.racer) { t.count--; finished(s.racer); s.racer = null; s.leaving = true; s.mode = 'gone'; return; }
+  if (s.racer) {
+    t.count--;
+    finished(s.racer);
+    // Torch bearers finish at the end of the day. Everyone else stays on as a guest, to watch, eat and ski.
+    if (s.racer.torch) { s.racer = null; s.leaving = true; s.mode = 'gone'; return; }
+    Object.assign(s, { racer: null, test: false, treat: true, stay: 3, thought: 'What a course. Now, lunch.' });
+    return toLift(s);
+  }
   t.count--; crowd.skied++;
   if (t.count * 300 > t.length * t.width) mood(s, -2, `${t.name} is packed.`, 'packed', t);
   if (t.into && t.into.trail.open) return startRun(s, t.into.trail, Math.max(1, t.into.at));
@@ -306,7 +352,7 @@ export function stepCrowd(dt, priceMood) {
   while (crowd.due >= 1 && crowd.list.length < FLEET) { arrive(priceMood); crowd.due--; }
   for (const l of state.lifts) runLift(l, dt);
   stepPatrol(dt, treated);
-  stepEvent(launch);
+  if (stepEvent(launch, crowd.list.some((s) => s.racer))) letOut();
   for (const s of crowd.list) {
     if (s.mode === 'ski') ski(s, dt);
     else if (s.mode === 'move') {
@@ -319,8 +365,13 @@ export function stepCrowd(dt, priceMood) {
     } else if (s.mode === 'down') {
       s.roll = 1.4; s.y = heightAt(s.x, s.z);
       if ((s.left -= dt) < 0) { s.mode = 'ski'; s.roll = 0; }
+    } else if (s.mode === 'watch') {
+      s.y = heightAt(s.x, s.z) + (live() ? Math.abs(Math.sin(state.hour * 380 + s.phase)) * 1.2 : 0);
+      if ((!state.event || state.event.over) && (s.left -= dt) < 0) goHome(s);
     } else if (s.mode === 'inside' && (s.left -= dt) < 0) {
-      s.in.inside--; s.table = null; if (specOf(s.in).apres) { mood(s, 6, 'Good band, cold beer. Best part of the day.', 'warm', s.in); gearUp(s); goHome(s); continue; }
+      s.in.inside--; s.table = null;
+      if (specOf(s.in).apres) { mood(s, 6, 'Good band, cold beer. Best part of the day.', 'warm', s.in); gearUp(s); if (s.stay > s.runs && state.hour < 15) toLift(s); else goHome(s); continue; }
+      if (specOf(s.in).rentals) { mood(s, 4, 'Found a hat to remember the day by.', 'warm', s.in); toLift(s); continue; }
       if (s.in.type === 'stands') { mood(s, 9, 'What a show! Best seat on the mountain.', 'show', s.in); toLift(s); continue; }
       mood(s, 7, 'Warm again. One more run.', 'warm', s.in);
       const pile = s.rack || s.dump;
@@ -337,6 +388,7 @@ export function stepCrowd(dt, priceMood) {
 export function sendAway(item) {
   for (const s of crowd.list) {
     const using = (['ski', 'down', 'hurt'].includes(s.mode) && s.trail === item) || (['queue', 'ride'].includes(s.mode) && s.lift === item) || (s.mode === 'inside' && s.in === item) || (s.mode === 'move' && s.goal === item);
+    if (s.racer && using) { s.racer = null; s.leaving = true; s.mode = 'gone'; continue; }
     if (s.after === item) s.after = null;
     if (s.rack?.b === item) s.rack = null;             // their skis turn up at the door
     if (s.table === item) { if (s.mode === 'inside') item.inside = 0; s.table = null; gearUp(s); }

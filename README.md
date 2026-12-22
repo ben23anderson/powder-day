@@ -67,6 +67,7 @@ Start on Granite Ridge or shape a new mountain from a seed. Each resort has its 
 | `js/lenses.js` | Map views: traffic, mood, food reach, snow and steepness |
 | `js/ops.js` | Snowcats, night skiing and ski patrol |
 | `js/help.js` | Keyboard shortcuts and view sensitivity |
+| `js/sound.js`, `js/synth.js` | What plays where, and the sounds themselves, made in the browser |
 | `js/events.js` | The season calendar, events, star rating, forecast trouble and winter bonuses |
 | `js/economy.js` | Demand, daily profit and loss, reputation and goals |
 | `js/ui.js`, `js/season-ui.js`, `js/main.js` | Panels, event screens, first steps, build tools and the frame loop |

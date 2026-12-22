@@ -18,7 +18,7 @@ export const money = (v) => (v < 0 ? '−' : '') + '$' + (Math.abs(v) >= 1e6 ? (
 const feet = (m) => Math.round(m * 3.281).toLocaleString('en-US') + ' ft';
 const miles = (m) => (m / 1609).toFixed(1);
 const SKY = { clear: 'Clear', cloud: 'Cloudy', snow: 'Snowing' };
-const NAMES = { tickets: 'Lift rides', tram: 'Tram tickets', food: 'Food and drink', lessons: 'Lessons', rentals: 'Rentals', apres: 'Après', rooms: 'Rooms', lifts: 'Running lifts', staff: 'Staff', grooming: 'Grooming', snow: 'Snowmaking', upkeep: 'Buildings', lights: 'Night lighting', claims: 'Injury claims', events: 'Event sponsors', interest: 'Loan interest' };
+const NAMES = { tickets: 'Lift rides', tram: 'Tram tickets', food: 'Food and drink', lessons: 'Lessons', rentals: 'Rentals and shop', apres: 'Après', rooms: 'Rooms', lifts: 'Running lifts', staff: 'Staff', grooming: 'Grooming', snow: 'Snowmaking', upkeep: 'Buildings', lights: 'Night lighting', claims: 'Injury claims', events: 'Event sponsors', interest: 'Loan interest' };
 
 export function clockText(h) { const m = Math.floor((h % 1) * 60); return `${((Math.floor(h) + 11) % 12) + 1}:${String(m - m % 5).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; }
 
@@ -91,7 +91,7 @@ const PAGES = {
     ${s.unlocks ? `<h3>Next chapter unlocks</h3><p>${s.unlocks}, plus a ${money(s.grant)} investment.</p>` : ''}
     <h3>Capacity</h3><p>Parking for ${parkingCap().toLocaleString('en-US')} guests${rooms() ? ` and ${rooms()} rooms to stay in` : ''}.</p>
     ${seasonHtml()}
-    <h3>Controls</h3><button class="wide quiet" data-do="help">Shortcuts and sensitivity</button>
+    <h3>Controls and sound</h3><button class="wide quiet" data-do="help">Volume, shortcuts and sensitivity</button>
 <button class="wide quiet" data-do="menu">Main menu</button>`;
   }
 };

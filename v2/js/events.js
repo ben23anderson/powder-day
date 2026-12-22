@@ -123,20 +123,25 @@ export function openEvent() {
 // A venue is roped off from an hour before the first start until the last one is down.
 export const roped = (t) => !!state.event && state.event.trail === t && state.event.kind !== 'torch' && state.hour > state.event.from - 1 && state.hour < state.event.to;
 export const live = () => !!state.event && state.hour >= state.event.from && state.hour < state.event.to;
-// Send competitors off at even gaps. `launch(trail, racer)` puts one on the snow.
-export function stepEvent(launch) {
+// Send competitors off at even gaps. `launch(trail, racer)` puts one on the snow, and `out` says if any are still coming down.
+// The event is over when the last one is down, not when the clock says so. Returns true at that moment.
+export function stepEvent(launch, out) {
   const v = state.event;
+  if (!v || v.over || state.hour < v.from) return false;
+  const gone = !!v.field && !state.trails.includes(v.trail);          // the run was taken out from under it
+  if (gone || (v.field ? v.sent >= v.field && !out : state.hour >= v.to)) { v.over = true; v.to = state.hour; return true; }
+  if (v.field) v.to = Math.max(v.to, state.hour + 0.02);
   // Whether athletes got their own lift is settled at the first start.
-  if (v && live()) { v.lifted ??= !!v.trail && liftsTo(v.trail).some((l) => l.event); ask(v); }
-  if (!v || !live() || state.hour < (v.held || 0) || !v.field || !state.trails.includes(v.trail)) return;
+  v.lifted ??= !!v.trail && liftsTo(v.trail).some((l) => l.event);
+  ask(v);
   const gap = (v.e.to - v.e.from - 0.6) / v.field;
-  if (v.sent < v.field && state.hour >= v.e.from + v.sent * gap) {
+  if (v.sent < v.field && state.hour >= v.e.from + (v.wait || 0) + v.sent * gap) {
     const n = v.sent++, name = NAMES_OF_RIDERS[(n * 7 + state.season.no * 3 + state.season.day) % NAMES_OF_RIDERS.length];
     launch(v.trail, { bib: n + 1, name, torch: v.kind === 'torch', fast: 1.55 + rnd() * 0.25, points: 0, from: state.hour, falls: 0 });
     v.now = `${n + 1} of ${v.field}, ${name}`;
   }
+  return false;
 }
-// A competitor is down. Races are won on time, park contests on points.
 // Athletes riding up a reserved lift, spread over the event: two warm-ups and a race each.
 export function athletes(l, seats) {
   const v = state.event;
@@ -144,6 +149,7 @@ export function athletes(l, seats) {
   if (!v?.field || !l.starts.includes(v.trail) || (v.rode || 0) >= due || state.hour > v.to - 0.4) return [];
   return Array.from({ length: Math.min(2, seats) }, () => ({ id: v.rode = (v.rode || 0) + 1, athlete: true, lift: l, leaving: true, test: true, skill: 2, mood: 80, wait: 0, phase: 0, x: l.x0, y: 0, z: l.z0, yaw: 0, roll: 0 }));
 }
+// A competitor is down. Races are won on time, park contests on points.
 export function finished(r) {
   const v = state.event;
   if (!v || r.torch) return;
@@ -179,7 +185,7 @@ export function openCall() { const v = state.event, q = v?.b.calls?.[v.leg]; if 
 export function answer(i) {
   const v = state.event, q = v.b.calls[v.leg], c = CALLS[v.kind][q.n];
   q.pick = i;
-  if (c.wait && i === 0) { v.held = state.hour + 0.5; v.to += 0.5; }
+  if (c.wait && i === 0) { v.wait = 0.5; v.to += 0.5; }
   return right(q) ? 'Good call. The crowd loved it.' : 'It didn’t go to plan, but the show goes on.';
 }
 /** @private */

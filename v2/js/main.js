@@ -15,6 +15,7 @@ import { $, ui, money, drawTop, drawSpeed, drawPanel, drawDock, drawTray, drawPa
 import { atBase } from './site.js';
 import { paintLens, conditionName, patrolledText } from './lenses.js';
 import { drawBanner, drawGuide } from './season-ui.js';
+import { setupSound, hear, mute as muteSound, thump } from './sound.js';
 import { openHelp, resetFeel, setupHelp } from './help.js';
 import { setupMenu, listenMenu, menuActs, openMenu, drawMenu, inMenu, pickBase, store } from './menu.js';
 import { saves, newId, readSave, setThumb } from './saves.js';
@@ -47,6 +48,7 @@ function frame() {
   windows.emissiveIntensity = windowPower;
   glow.opacity = night * 0.36 * (nightOn() && !state.night ? 1 : 0.25);
   drawCrowd(skiers, skis, ui.lens === 'mood');
+  hear(dt, cats);
   view.cars.count = Math.round(view.cars.userData.bays * clamp(onHill() / Math.max(1, view.cars.userData.bays * 7), 0, 1));
   if (view.show) view.show.userData.fans.forEach((m, i) => { m.position.y = Math.abs(Math.sin(clock * 5 + i * 1.6)) * (state.event && state.hour >= state.event.from && state.hour < state.event.to ? 0.9 : 0); });
   if (view.show?.userData.torches) {
@@ -65,6 +67,7 @@ function frame() {
   uiClock += dt;
   if (uiClock > 0.5) {
     uiClock = 0;
+    if (state.event?.over && view.show) showEvent();          // gates and arches come down, and the run opens again
     if (state.event?.fresh) { state.event.fresh = false; if (ui.speed > 1) { ui.speed = 1; drawSpeed(); } }
     drawTop(); drawBanner(); drawGuide();
     if (ui.finished) { ui.finished = false; toast('That’s the basics. The mountain is yours.'); }
@@ -145,7 +148,7 @@ function lookAt(x, z, dist) {
 function showEvent() {
   if (view.show) { view.scene.remove(view.show); view.show.traverse((m) => m.geometry?.dispose()); view.show = null; }
   const v = state.event;
-  if (v && (!v.trail || state.trails.includes(v.trail))) { view.show = eventModel(v, PLAZA, standsFor(v.trail)); view.scene.add(view.show); }
+  if (v && !v.over && (!v.trail || state.trails.includes(v.trail))) { view.show = eventModel(v, PLAZA, standsFor(v.trail)); view.scene.add(view.show); }
   view.shadowAge = 99;
 }
 /** @private */
@@ -392,7 +395,7 @@ function confirmBuild() {
     const [a, b] = p, up = heightAt(a.x, a.z) < heightAt(b.x, b.z), lo = up ? a : b, hi = up ? b : a;
     made = { name: what, type: ui.kind, x0: lo.x, z0: lo.z, x1: hi.x, z1: hi.z, open: true };
   } else made = { name: what, width: ui.kind, groom: true, smooth: true, open: true, pts: p.map((q) => [q.x, q.z]) };
-  change(`build ${what}`, () => state[kind].push(made));
+  change(`build ${what}`, () => state[kind].push(made)); thump();
   setTool('look'); pick(kind, made);
   toast(made.type === 'shed' ? 'The shed is ready. Now buy it a snowcat.' : `${what} is open.`);
 }
@@ -493,7 +496,7 @@ function listen() {
     if (e.key === ' ' && document.activeElement === document.body) { e.preventDefault(); act.speed(ui.speed ? 0 : 1); }
   });
   addEventListener('keydown', (e) => { if (e.key === 'Home' && !$('help').open && !inMenu()) act.camera('front'); });
-  listenMenu(); setupHelp(act, drawSpeed);
+  listenMenu(); setupHelp(act, drawSpeed); setupSound();
   ui.renamed = drawTop;
   try { document.body.classList.toggle('slim', localStorage.getItem('powder-day-panel') === 'slim'); } catch { /* start with it open */ }
   // Keep the browser from zooming the whole page or going back when a gesture starts on the panels.
@@ -665,6 +668,7 @@ const act = {
   event(v) { ui.event = ui.event === v ? null : v; drawPanel(); drawGuide(); },
   book(v, k) { if (state.night) return toast('Wait for morning to book.'); book(k, +v); save(); drawTop(); drawPanel(); toast('It’s booked. Have everything ready by the morning.'); },
   unbook(v) { unbook(v); save(); drawTop(); drawPanel(); },
+  mute() { toast(muteSound() ? 'Sound off. Press U to turn it on.' : 'Sound on.'); },
   watch() {
     const v = state.event;
     if (!v) return;
@@ -728,7 +732,8 @@ function resume(day) {
   if (day.closed) { state.night = true; state.hour = 20; state.event = null; state.stageUp = day.up ? STAGES[state.stage - 1] : null; return; }
   const v = state.event;
   state.hour = day.hour;
-  if (v) v.sent = clamp(Math.ceil((day.hour - v.e.from) / (v.e.to - v.e.from - 0.6) * v.field), 0, v.field);
+  if (v && day.over) Object.assign(v, { over: true, to: day.hour, sent: v.field });
+  else if (v) v.sent = clamp(Math.ceil((day.hour - v.e.from) / (v.e.to - v.e.from - 0.6) * v.field), 0, v.field);
   if (v?.b.calls?.[v.leg]?.at > day.hour) v.b.calls.length = v.leg;
   for (let i = 0; i < 2000; i++) { if (i < 1200) crowd.due += day.here / 1200; stepCrowd(0.09, priceMood()); }
   Object.assign(state, { arrived: day.arrived, nightGuests: day.nightGuests, sold: day.sold, today: { ...state.today, ...day.today } });

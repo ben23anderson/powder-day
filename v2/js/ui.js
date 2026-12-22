@@ -7,6 +7,8 @@ import { GROUPS, spec, specOf, LIFTS, BUILDINGS, LEVELS, STAGES } from './data.j
 import { LENSES, conditionName, FOOD_REACH } from './lenses.js';
 import { liftPrice, lightPrice } from './edit.js';
 import { CAT, catCount, catWork, groomPlan, groomedShare, nightOn, patrol, patrolShare, patrolled, parkCover } from './ops.js';
+import { eventsPage, starsHtml, seasonHtml, eventResult, tomorrowHtml } from './season-ui.js';
+import { stars, held, SEASON } from './events.js';
 import { FEATS, sizeText, featPrice, featText, featUpkeep, sideView, signOf } from './park.js';
 
 export const $ = (id) => document.getElementById(id);
@@ -16,16 +18,18 @@ export const money = (v) => (v < 0 ? '−' : '') + '$' + (Math.abs(v) >= 1e6 ? (
 const feet = (m) => Math.round(m * 3.281).toLocaleString('en-US') + ' ft';
 const miles = (m) => (m / 1609).toFixed(1);
 const SKY = { clear: 'Clear', cloud: 'Cloudy', snow: 'Snowing' };
-const NAMES = { tickets: 'Lift rides', tram: 'Tram tickets', food: 'Food and drink', lessons: 'Lessons', rentals: 'Rentals', apres: 'Après', rooms: 'Rooms', lifts: 'Running lifts', staff: 'Staff', grooming: 'Grooming', snow: 'Snowmaking', upkeep: 'Buildings', lights: 'Night lighting', claims: 'Injury claims', interest: 'Loan interest' };
+const NAMES = { tickets: 'Lift rides', tram: 'Tram tickets', food: 'Food and drink', lessons: 'Lessons', rentals: 'Rentals', apres: 'Après', rooms: 'Rooms', lifts: 'Running lifts', staff: 'Staff', grooming: 'Grooming', snow: 'Snowmaking', upkeep: 'Buildings', lights: 'Night lighting', claims: 'Injury claims', events: 'Event sponsors', interest: 'Loan interest' };
 
 export function clockText(h) { const m = Math.floor((h % 1) * 60); return `${((Math.floor(h) + 11) % 12) + 1}:${String(m - m % 5).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; }
 
+/** @private What today has made so far, before the evening bills. */
+const earned = () => Object.keys(NAMES).reduce((s, k) => s + (COSTS.includes(k) ? -state.today[k] : state.today[k]), 0);
 export function drawTop() {
   $('stageName').textContent = STAGES[state.stage].name;
   $('hour').textContent = clockText(state.hour);
   $('date').textContent = `${state.date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}, ${SKY[state.weather].toLowerCase()}`;
   const mood = Math.round(averageMood());
-  $('figures').innerHTML = [['Cash', money(state.cash)], ['On the hill', onHill().toLocaleString('en-US')], ['Guest mood', mood + '%'], ['Reputation', Math.round(state.reputation), 1], ['Groomed', Math.round(groomedShare() * 100) + '%', 1], ['Patrolled', Math.round(patrolShare() * 100) + '%', 1]]
+  $('figures').innerHTML = [['Cash', money(state.cash)], ['Today', (earned() >= 0 ? '+' : '') + money(earned()), 1], ['On the hill', onHill().toLocaleString('en-US')], ['Guest mood', mood + '%'], ['Rating', `${stars()} ★`, 1], ['Groomed', Math.round(groomedShare() * 100) + '%', 1], ['Patrolled', Math.round(patrolShare() * 100) + '%', 1]]
     .map(([k, v, extra]) => `<div${extra ? ' class="extra"' : ''}><dt>${k}</dt><dd>${v}</dd></div>`).join('');
 }
 
@@ -33,7 +37,7 @@ export function drawSpeed() {
   $('speed').innerHTML = [[0, 'Ⅱ', 'Pause'], [1, '1×', 'Normal'], [3, '3×', 'Fast'], [8, '8×', 'Fastest']].map(([v, t, n]) => `<button data-do="speed" data-v="${v}" aria-label="${n}" class="${ui.speed === v ? 'on' : ''}">${t}</button>`).join('');
 }
 
-export const lineText = (l) => { const w = lineWait(l) * DAY_SPEED * 60; return !l.open ? 'closed' : w < 1 ? 'no line' : `${Math.round(w)} min line`; };
+export const lineText = (l) => { const w = lineWait(l) * DAY_SPEED * 60; return !l.open ? 'closed' : held(l) ? 'stopped for now' : w < 1 ? 'no line' : `${Math.round(w)} min line`; };
 
 /** @private Grooming, patrol and night skiing at a glance, each with what to do next. */
 function crewsHtml() {
@@ -81,8 +85,10 @@ const PAGES = {
     return `<h2>${s.name}</h2><p>${s.story}</p>
     <div class="path">${STAGES.map((q, i) => `<span class="${i < state.stage ? 'past' : i === state.stage ? 'here' : ''}">${q.name}</span>`).join('')}</div>
     ${goals().map((g) => `<div class="goal ${g.done ? 'done' : ''}"><div><span>${g.name}</span><span>${g.done ? 'Done' : `${Math.max(0, Math.round(g.have)).toLocaleString('en-US')} / ${g.need.toLocaleString('en-US')}`}</span></div><div class="bar"><i style="width:${Math.min(100, Math.max(0, g.have / g.need * 100))}%"></i></div></div>`).join('')}
+    <div class="rating">${starsHtml()}</div>
     ${s.unlocks ? `<h3>Next chapter unlocks</h3><p>${s.unlocks}, plus a ${money(s.grant)} investment.</p>` : ''}
     <h3>Capacity</h3><p>Parking for ${parkingCap().toLocaleString('en-US')} guests${rooms() ? ` and ${rooms()} rooms to stay in` : ''}.</p>
+    ${seasonHtml()}
     <h3>See another chapter</h3><p>This replaces the resort you’re running.</p><div class="pair">${['Opening day', 'Season four', 'Season ten'].map((n, i) => `<button class="wide quiet" data-do="visit" data-v="${i}">${n}</button>`).join('')}</div>`;
   }
 };
@@ -100,6 +106,7 @@ export function priceNote() {
 function noteHtml(n, i, from) {
   return `<div class="note ${n.good ? 'good' : 'poor'}"><p><b>“${n.say}”</b></p><p>${n.guests.toLocaleString('en-US')} guests.${n.fix ? ` ${n.fix}` : ''}</p>${n.item ? `<button data-do="showNote" data-v="${from}${i}">Show me</button>` : ''}</div>`;
 }
+PAGES.events = eventsPage;
 PAGES.guests = () => {
   const all = reasons(), bad = all.filter((n) => !n.good).slice(0, 3), good = all.filter((n) => n.good).slice(0, 2);
   const said = crowd.list.filter((s) => !s.leaving && s.mode !== 'inside').slice(-200).filter((_, i) => i % 41 === 0).slice(0, 4);
@@ -111,7 +118,7 @@ PAGES.guests = () => {
 };
 
 export function drawPanel() {
-  $('tabs').innerHTML = [['mountain', 'Mountain'], ['guests', 'Guests'], ['money', 'Money'], ['progress', 'Progress']].map(([k, n]) => `<button role="tab" aria-selected="${ui.tab === k}" class="${ui.tab === k ? 'on' : ''}" data-do="tab" data-v="${k}">${n}</button>`).join('');
+  $('tabs').innerHTML = [['mountain', 'Mountain'], ['guests', 'Guests'], ['money', 'Money'], ['events', 'Events'], ['progress', 'Progress']].map(([k, n]) => `<button role="tab" aria-selected="${ui.tab === k}" class="${ui.tab === k ? 'on' : ''}" data-do="tab" data-v="${k}">${n}</button>`).join('');
   $('page').innerHTML = PAGES[ui.tab]();
 }
 
@@ -273,13 +280,15 @@ export function drawReport() {
   const l = state.last, up = state.stageUp, el = $('report'), row = (k) => `<tr><td>${NAMES[k]}</td><td class="${COSTS.includes(k) ? 'neg' : ''}">${money(COSTS.includes(k) ? -l[k] : l[k])}</td></tr>`;
   const rep = Math.round(state.reputation) - Math.round(l.was), bad = l.notes.filter((n) => !n.good), good = l.notes.filter((n) => n.good), why = [...bad.slice(0, good.length ? 2 : 3), ...good.slice(0, 1)];
   ui.notes = { r: why };
-  el.innerHTML = `${up ? `<div class="up"><h2>You’re a ${STAGES[state.stage].name.toLowerCase()} now</h2><p>Investors put in ${money(up.grant)}. Unlocked: ${up.unlocks.toLowerCase()}.</p></div>` : ''}
+  const at = el.hidden ? 0 : el.scrollTop, over = state.season.day >= SEASON;
+  el.innerHTML = `${eventResult(l.show)}${up ? `<div class="up"><h2>You’re a ${STAGES[state.stage].name.toLowerCase()} now</h2><p>Investors put in ${money(up.grant)}. Unlocked: ${up.unlocks.toLowerCase()}.</p></div>` : ''}
   <h2>${l.profit >= 0 ? `You cleared ${money(l.profit)}` : `You lost ${money(-l.profit)}`}</h2>
   <p>${l.guests.toLocaleString('en-US')} guests, ${Math.round(l.mood)}% mood, ${Math.round(l.wait)} min average line.${l.nightGuests ? ` ${l.nightGuests.toLocaleString('en-US')} came for night skiing.` : ''} ${l.hurt ? `${l.hurt} hurt${l.left ? `, and nobody came for ${l.left}` : `, reached in about ${Math.max(1, Math.round(l.reply))} min`}.` : 'Nobody was hurt.'} Reputation ${rep === 0 ? 'held at' : rep > 0 ? `rose ${rep} to` : `fell ${-rep} to`} ${Math.round(state.reputation)}. ${l.groomed ? `The snowcats are grooming ${miles(l.groomed * 1000)} mi tonight.` : 'No snowcats are out tonight.'}</p>
+  ${tomorrowHtml()}
   ${why.length ? `<h3>Why the day went this way</h3>${why.map((n, i) => noteHtml(n, i, 'r')).join('')}` : ''}
   <table><tbody>${Object.keys(NAMES).filter((k) => l[k] > 0).map(row).join('')}<tr class="sum"><td>Profit</td><td>${money(l.profit)}</td></tr></tbody></table>
-  <button class="wide" data-do="morning">Open tomorrow morning</button>`;
-  el.hidden = false;
+  <button class="wide" data-do="morning">${over ? `Start winter ${state.season.no + 1}` : 'Open tomorrow morning'}</button>`;
+  el.hidden = false; el.scrollTop = at;
 }
 
 let toastTimer;

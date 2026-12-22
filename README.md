@@ -46,13 +46,15 @@ All paths are inside `v1/`.
 
 The story: you inherit a one-chair hill and grow it into a place people fly to. What pulls you forward is the living mountain, with every skier riding a real chair and skiing a real run.
 
-It is a prototype. It doesn't save, it has one mountain, and the prices are a first pass.
+It is a prototype with one mountain. The game saves in your browser every game hour, at closing, and when you leave the page.
 
 | File in `v2/` | What it does |
 | --- | --- |
 | `js/terrain.js` | The height map: noise, rain erosion, and the grading for pads and trails |
+| `js/camera.js` | Moving the view by touch, mouse and keys |
 | `js/scene.js` | Renderer, sky, light, snow surface and forest |
-| `js/models.js` | Buildings, lifts, skiers, cars and snowcats |
+| `js/buildings.js` | Building models by type, level and style |
+| `js/models.js` | Lifts, event stands, skiers, cars and snowcats |
 | `js/data.js` | Lift and building types, stages, and the three starting resorts |
 | `js/resort.js` | What is built, and how lifts and trails connect |
 | `js/edit.js` | Dragging, reshaping, prices, undo and the tree brush |
@@ -61,6 +63,8 @@ It is a prototype. It doesn't save, it has one mountain, and the prices are a fi
 | `js/draw.js` | Coloured strips for selections and sketches |
 | `js/skiers.js` | Skiers: lines, chairs, runs, food and mood |
 | `js/lenses.js` | Map views: traffic, mood, food reach, snow and steepness |
+| `js/ops.js` | Snowcats, night skiing and ski patrol |
+| `js/events.js` | The season calendar, events, star rating, forecast trouble and winter bonuses |
 | `js/economy.js` | Demand, daily profit and loss, reputation and goals |
-| `js/ui.js`, `js/main.js` | Panels, build tools, camera and the frame loop |
+| `js/ui.js`, `js/season-ui.js`, `js/main.js` | Panels, event screens, first steps, build tools and the frame loop |
 | `vendor/three.js` | [Three.js](https://threejs.org) 0.188, minified, with its map controls (MIT) |

@@ -1,5 +1,6 @@
 // The picture: renderer, sky, sun, the snow surface, the forest and falling snow.
 import * as T from '../vendor/three.js';
+import { cameraControls } from './camera.js';
 import { terrain, SIZE, N, CELL, HALF, FAR_CELL, heightAt, gradeAt, shape, noise, rng, clamp, lerp, smooth } from './terrain.js';
 
 const V = N + 1;
@@ -25,13 +26,7 @@ export function setupScene(canvas) {
   const scene = new T.Scene();
   scene.fog = new T.FogExp2(0xbfd2e4, 0.00016);
   const camera = new T.PerspectiveCamera(42, 1, 4, 16000);
-  const controls = new T.MapControls(camera, canvas);
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.08;
-  controls.minDistance = 35;
-  controls.maxDistance = 2900;
-  controls.maxPolarAngle = 1.45;
-  controls.zoomToCursor = true;
+  const controls = cameraControls(camera, canvas);
   const sun = new T.DirectionalLight(0xffffff, 3);
   sun.castShadow = true;
   sun.shadow.mapSize.set(3072, 3072);

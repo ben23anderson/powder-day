@@ -3,6 +3,7 @@ import { heightAt } from './terrain.js';
 import { state, openTrails } from './resort.js';
 import { specOf } from './data.js';
 import { featSpot } from './park.js';
+import { roped, held, perk } from './events.js';
 
 export const CAT = { cost: 20000, run: 350, range: 2000 };   // `range`: metres of standard-width run one cat grooms in a night
 export const LIGHTS = { perM: 60, run: 500 };
@@ -14,11 +15,12 @@ const inReach = (b, x, z) => Math.hypot(b.x - x, b.z - z) < specOf(b).reach;
 // ------------------------------------------------------------ snowcats
 export const catCount = () => crews('shed').reduce((n, b) => n + (b.cats || 0), 0);
 // A wide run takes more passes, so it uses up more of a cat's night.
+export const catRange = () => CAT.range * (1 + 0.25 * perk('range'));
 export const catWork = (t) => t.length * t.width / 36;
 
 // Who grooms what tonight. The most skied runs go first, each to the shed in reach with the most range left.
 export function groomPlan() {
-  const sheds = crews('shed').map((b) => ({ b, left: (b.cats || 0) * CAT.range })), jobs = new Map(), missed = new Map();
+  const sheds = crews('shed').map((b) => ({ b, left: (b.cats || 0) * catRange() })), jobs = new Map(), missed = new Map();
   const runs = openTrails().filter((t) => t.groom).sort((a, b) => (b.passes || 0) / b.length - (a.passes || 0) / a.length);
   for (const t of runs) {
     const near = sheds.filter((s) => t.line.some((p) => inReach(s.b, p[0], p[1]))).sort((a, b) => b.left - a.left);
@@ -47,8 +49,8 @@ const LAST_RIDE = 20;
 const litFrom = (l) => l.open && (l.starts || []).some((t) => t.open && !t.dead && t.lit);
 export const nightOn = () => state.lifts.some(litFrom);
 export const closing = () => (nightOn() ? 21 : 18.2);
-export const skiable = (t) => t.open && !t.dead && (state.hour < DUSK || t.lit);
-export const loading = (l) => l.open && (state.hour < DUSK || (state.hour < LAST_RIDE && litFrom(l)));
+export const skiable = (t) => t.open && !t.dead && !roped(t) && (state.hour < DUSK || t.lit);
+export const loading = (l) => l.open && !held(l) && (state.hour < DUSK || (state.hour < LAST_RIDE && litFrom(l)));
 // The after-work crowd, as a share of the day's guests. It takes about a mile of lit runs to draw them all.
 export const nightShare = () => 0.13 * Math.min(1, openTrails().filter((t) => t.lit).reduce((n, t) => n + t.length, 0) / 1600);
 
@@ -89,7 +91,7 @@ export function stepPatrol(dt, over) {
       const free = huts(s.x, s.z).filter((b) => patrol.calls.filter((q) => q.hut === b).length < specOf(b).teams).sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z))[0];
       if (free) Object.assign(c, { hut: free, step: 'out', x: free.x, z: free.z });
       else if (c.wait > GIVE_UP) { c.step = 'over'; patrol.left++; over(s, c.wait, false); }
-    } else if (c.step === 'out') { if (head(c, s.x, s.z, 20 * dt)) { c.step = 'care'; c.care = 6; patrol.waits.push(c.wait); } }
+    } else if (c.step === 'out') { if (head(c, s.x, s.z, 20 * dt * (1 + 0.3 * perk('rescue')))) { c.step = 'care'; c.care = 6; patrol.waits.push(c.wait); } }
     else if (c.step === 'care') { if ((c.care -= dt) < 0) c.step = 'back'; }
     else if (c.step === 'back') {
       const home = head(c, c.hut.x, c.hut.z, 15 * dt);

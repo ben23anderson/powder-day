@@ -7,14 +7,15 @@ import { ridePark } from './park.js';
 import { wayTo, doorOf, lineEnd, findRack, racks } from './paths.js';
 import { ridePrice, tramPrice, tramPull } from './economy.js';
 import { skiable, loading, nightOn, closing, DUSK, patrol, clearPatrol, callPatrol, stepPatrol, parkCover } from './ops.js';
-import { LIFTS, BUILDINGS, specOf, PLAZA } from './data.js';
+import { stepEvent, finished, perk, held } from './events.js';
+import { NAMES_OF_RIDERS, LIFTS, BUILDINGS, specOf, PLAZA } from './data.js';
 import { FLEET, SKIS, JACKET_COLORS } from './models.js';
 import { sampleCrowd, clearHeat, condition, FOOD_REACH } from './lenses.js';
 
 export const FIG = 4;
 export const crowd = { notes: {}, list: [], due: 0, joined: 0, scores: [], lineTime: 0, rides: 0, skied: 0 };
 const rnd = rng(Date.now() & 65535);
-const NAMES = ['Maya', 'Theo', 'Priya', 'Sam', 'Ingrid', 'Cole', 'June', 'Rafael', 'Hana', 'Otis', 'Freya', 'Dev', 'Lucia', 'Wes', 'Noor', 'Tess', 'Kai', 'Greta', 'Jonah', 'Mei', 'Arlo', 'Sofia', 'Bram', 'Edie'];
+const NAMES = NAMES_OF_RIDERS;
 const SKILL = [[0.45, 0.4, 0.15], [0.32, 0.45, 0.23], [0.28, 0.44, 0.28], [0.25, 0.43, 0.32]];   // green, blue, black share by stage
 
 // Change someone's mood. `about` files the reason under a topic and a place, for the Guests panel and the daily report.
@@ -114,7 +115,7 @@ function maybeEat(s) {
   if (!free) { mood(s, stops.length ? -3 : -4, stops.length ? 'Nowhere to sit for lunch.' : 'Starving. Is there any food up here?', stops.length ? 'seats' : 'food', stops[0] || s.trail); return false; }
   free.inside = (free.inside || 0) + 1; s.food++;
   s.table = free;
-  const eat = () => { s.mode = 'inside'; s.left = 14 + rnd() * 10; s.in = free; state.today.food += specOf(free).food * FIG; };
+  const eat = () => { s.mode = 'inside'; s.left = 14 + rnd() * 10; s.in = free; state.today.food += specOf(free).food * FIG * (1 + 0.15 * perk('spend')); };
   // Skis come off first. They look for the rack that makes the shortest walk.
   const door = doorOf(free), rack = findRack(s.x, s.z, free);
   if (rack) {
@@ -166,6 +167,7 @@ function unload(s, l) {
 /** @private Bottom of a run: join the next one, carry on from a summit, or head for a lift. */
 function finishRun(s) {
   const t = s.trail;
+  if (s.racer) { t.count--; finished(s.racer); s.racer = null; s.leaving = true; s.mode = 'gone'; return; }
   t.count--; crowd.skied++;
   if (t.count * 300 > t.length * t.width) mood(s, -2, `${t.name} is packed.`, 'packed', t);
   if (t.into && t.into.trail.open) return startRun(s, t.into.trail, Math.max(1, t.into.at));
@@ -179,13 +181,13 @@ function finishRun(s) {
 function ski(s, dt) {
   const t = s.trail, last = t.line.length - 1, i = Math.min(s.at, last - 1);
   const grade = clamp((t.y[i] - t.y[i + 1]) / (t.step[i + 1] || 6), 0, 1);
-  const v = (10 + grade * 30 + s.skill * 3) * s.pace / (1 + Math.min(0.7, t.count * 260 / (t.length * t.width)));
+  const v = (10 + grade * 30 + s.skill * 3) * s.pace * (s.racer && !s.racer.torch && !t.feats.length ? s.racer.fast : 1) / (1 + Math.min(0.7, t.count * 260 / (t.length * t.width)));
   s.phase += dt * v / (s.skill === 0 ? 15 : s.skill === 1 ? 12 : 8.5);
   s.part += v * dt;
   while (s.at < last && s.part >= t.step[s.at + 1]) {
     s.part -= t.step[s.at + 1]; s.at++;
     if (s.at === s.fall) return hurt(s, t);
-    const f = t.forks.find((q) => q.at === s.at && skiable(q.trail));
+    const f = !s.racer && t.forks.find((q) => q.at === s.at && skiable(q.trail));
     if (f && rnd() < 0.4 * fit(s, f.trail) + 0.03) { t.count--; return startRun(s, f.trail); }
   }
   if (s.at >= last) return finishRun(s);
@@ -203,6 +205,7 @@ function ski(s, dt) {
 /** @private How a trick ended, and what it did to their day. */
 function landed(s, t, h) {
   const what = { jump: 'jump', rail: 'rail', roller: 'rollers', pipe: 'half pipe' }[h.f.k];
+  if (s.racer) { if (h.end === 'crash') { s.racer.falls++; s.mode = 'down'; s.left = 4; } else s.racer.points += h.f.thrill * (h.end === 'clean' ? 1 : 0.5) * (0.8 + rnd() * 0.4); return; }
   t.tally[h.end]++;
   if (h.end === 'crash') { s.mode = 'down'; s.left = 5; mood(s, -4, `Ate it on the ${what} on ${t.name}.`, 'crash', t); }
   else mood(s, h.f.thrill * (h.end === 'clean' ? 0.4 : 0.1), h.end === 'clean' ? `Stomped the ${what} on ${t.name}!` : `Nearly lost it on the ${what}.`, h.end === 'clean' ? 'stomp' : 'wobble', t);
@@ -224,6 +227,12 @@ function treated(s, seconds, helped) {
   crowd.scores.push(s.mood);
   s.leaving = true; s.mode = 'gone';
 }
+/** @private Put a competitor in the start gate. */
+function launch(t, racer) {
+  const s = { id: racer.bib, name: racer.name, skill: racer.torch ? 1 : 2, mood: 80, runs: 0, food: 0, stay: 1, wait: 0, thought: 'Here we go.', free: true, test: true, racer, phase: racer.bib, pace: 1, x: t.line[0][0], z: t.line[0][1], y: 0, yaw: 0, roll: 0 };
+  crowd.list.push(s); crowd.star = s;
+  startRun(s, t, 1);
+}
 // Send someone down to try a feature right now.
 export function sendRider(t, f, told) {
   const at = Math.max(0, t.dist.findIndex((d) => d > f.at - 60)), skill = f.hard < 3.5 ? 0 : f.hard < 6.5 ? 1 : 2, [x, z] = t.line[at];
@@ -235,9 +244,9 @@ export function sendRider(t, f, told) {
 
 /** @private Chairs circle the rope. Passing the bottom loads the line, passing the top lets riders off. */
 function runLift(l, dt) {
-  const def = LIFTS[l.type], loop = l.len * 2, riding = l.chairs.some((c) => c.riders.length), move = (l.open || riding) && !state.night && state.hour < closing() - 0.2 ? def.speed * dt : 0;
+  const def = LIFTS[l.type], loop = l.len * 2, riding = l.chairs.some((c) => c.riders.length), move = (l.open || riding) && !state.night && state.hour < closing() - 0.2 ? def.speed * dt * (l.slowed ? 0.5 : 1) : 0;
   // A closed lift sends its line away and runs until everyone aboard is off.
-  if (!l.open) for (const s of l.queue.splice(0)) toLift(s);
+  if (!l.open || held(l)) for (const s of l.queue.splice(0)) toLift(s);
   for (const c of l.chairs) {
     const was = c.d;
     c.d += move;
@@ -282,6 +291,7 @@ export function stepCrowd(dt, priceMood) {
   while (crowd.due >= 1 && crowd.list.length < FLEET) { arrive(priceMood); crowd.due--; }
   for (const l of state.lifts) runLift(l, dt);
   stepPatrol(dt, treated);
+  stepEvent(launch);
   for (const s of crowd.list) {
     if (s.mode === 'ski') ski(s, dt);
     else if (s.mode === 'move') {
@@ -320,8 +330,8 @@ export function sendAway(item) {
 
 const o = new T.Object3D();
 o.rotation.order = 'YXZ';
-const FED_UP = new T.Color('#d93a2b'), OKAY = new T.Color('#e3a21a'), HAPPY = new T.Color('#2e9e5b'), tint = new T.Color();
-const PATROL_RED = new T.Color('#c8101c'), plank = new T.Color('#30383e');
+const FED_UP = new T.Color('#d93a2b'), OKAY = new T.Color('#e3a21a'), HAPPY = new T.Color('#2477c9'), tint = new T.Color();
+const TORCH = new T.Color('#ff9a2e').multiplyScalar(3), BIB = new T.Color('#ffd21f'), PATROL_RED = new T.Color('#c8101c'), plank = new T.Color('#30383e');
 export function drawCrowd(mesh, skis, byMood) {
   let n = 0, k = 0;
   const ski = (c) => { if (k < SKIS) { skis.setColorAt(k, c); skis.setMatrixAt(k++, o.matrix); } };
@@ -331,7 +341,8 @@ export function drawCrowd(mesh, skis, byMood) {
     o.position.set(s.x, s.y, s.z); o.rotation.set(0, s.yaw, s.roll); o.scale.setScalar(1.25); o.updateMatrix();
     // A figure's place in the draw list changes all the time, so its colour goes with it.
     if (byMood) { const v = clamp((s.mood - 45) / 40, 0, 1); if (v < 0.5) tint.lerpColors(FED_UP, OKAY, v * 2); else tint.lerpColors(OKAY, HAPPY, v * 2 - 1); }
-    mesh.setColorAt(n, byMood ? tint : JACKET_COLORS[s.id % JACKET_COLORS.length]);
+    if (s.racer) tint.copy(s.racer.torch ? TORCH : BIB);
+    mesh.setColorAt(n, byMood || s.racer ? tint : JACKET_COLORS[s.id % JACKET_COLORS.length]);
     mesh.setMatrixAt(n++, o.matrix);
     if (!s.off_) ski(plank);
     if (s.off_ && s.dump) { o.position.set(s.dump.x, heightAt(s.dump.x, s.dump.z) + 2, s.dump.z); o.rotation.set(1.45, 0, 0); o.updateMatrix(); ski(JACKET_COLORS[s.id % JACKET_COLORS.length]); }

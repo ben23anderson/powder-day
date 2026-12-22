@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Powder Day V2 mockup</title>
 <meta name="claude:search" content="Playable 3D mockup of a ski resort building and management game, in the spirit of Ski-E-O and other tycoon sims. Fly over a snowy mountain, build lifts, drag trails into shape, place buildings, upgrade and restyle them, run snowcats and ski patrol, light runs for night skiing, shape terrain park jumps and half pipes, bend walking paths, paint trees, set the ticket price and answer what guests ask for. White panels over a full-screen alpine scene.">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -32,6 +32,9 @@
 </aside>
 
 <div id="hist" role="group" aria-label="Undo and redo"></div>
+<div id="event" hidden></div>
+<div id="guide" role="status" hidden></div>
+<div id="compass" role="group" aria-label="Camera"><button data-do="north" aria-label="Face the mountain"><svg viewBox="0 0 24 24" id="needle" aria-hidden="true"><path d="M12 2 16.5 13h-9z" fill="#d93f12"/><path d="M12 22 7.500 11h9z" fill="#9fb0aa"/></svg></button><button data-do="nearer" data-v="0.75" aria-label="Zoom in">+</button><button data-do="nearer" data-v="1.35" aria-label="Zoom out">−</button></div>
 <div id="tray" hidden></div>
 <nav id="dock" aria-label="Build tools"></nav>
 <div id="legend" hidden></div>

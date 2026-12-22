@@ -2,7 +2,7 @@
 import * as T from '../vendor/three.js';
 import { terrain, generate, heightAt, curve, clamp, lerp } from './terrain.js';
 import { view, setupScene, buildGround, updateSky, pickGround } from './scene.js';
-import { skierMesh, skiMesh, catModel, windows, glow } from './models.js';
+import { skierMesh, skiMesh, catModel, eventModel, windows, glow } from './models.js';
 import { buildingModel, STYLES } from './buildings.js';
 import { state, loadResort, loadSaved, saved, save, rebuild, openTrails } from './resort.js';
 import { ribbon, ring, wipe } from './draw.js';
@@ -13,16 +13,19 @@ import { openDay, stepEconomy, closeDay, nextMorning, priceMood, fairPrice, fair
 import { LIFTS, BUILDINGS, spec, specOf, LEVELS, RESORTS, STAGES, PLAZA } from './data.js';
 import { $, ui, money, drawTop, drawSpeed, drawPanel, drawDock, drawTray, drawParkFigures, drawLegend, drawReport, lineText, priceNote, tramNote, toast } from './ui.js';
 import { paintLens, conditionName, patrolledText } from './lenses.js';
+import { drawBanner, drawGuide } from './season-ui.js';
+import { SEASON, book, unbook, endSeason, held } from './events.js';
 import { CAT, catCount, groomPlan, nightOn, closing } from './ops.js';
 
 const TRAIL_NAMES = ['Cornice', 'Backlight', 'Cold Smoke', 'Tumbleweed', 'Ptarmigan', 'Second Cup', 'Lost Glove', 'Moose Drool', 'Afterglow', 'Switchback', 'Ghost Pine', 'Last Call'];
 const LIFT_NAMES = ['Ridgeline', 'Alpenglow', 'Bluebird', 'North Star', 'Cascade', 'Lookout'];
-let skiers, skis, cats = [], sketch, clock = 0, uiClock = 0, windowPower = 0;
+let skiers, skis, cats = [], sketch, clock = 0, uiClock = 0, windowPower = 0, savedHour = 0, lost = false;
 
 // ------------------------------------------------------------ time
 /** @private */
 function frame() {
   requestAnimationFrame(frame);
+  if (lost) return;
   view.timer.update();
   const dt = Math.min(0.1, view.timer.getDelta());
   clock += dt;
@@ -40,15 +43,24 @@ function frame() {
   glow.opacity = night * 0.36 * (nightOn() && !state.night ? 1 : 0.25);
   drawCrowd(skiers, skis, ui.lens === 'mood');
   view.cars.count = Math.round(view.cars.userData.bays * clamp(onHill() / Math.max(1, view.cars.userData.bays * 7), 0, 1));
+  if (view.show) view.show.userData.fans.forEach((m, i) => { m.position.y = Math.abs(Math.sin(clock * 5 + i * 1.6)) * (state.event && state.hour >= state.event.e.from && state.hour < state.event.e.to ? 0.9 : 0); });
+  if (view.show?.userData.torches) {
+    const out = crowd.list.filter((s) => s.racer?.torch);
+    view.show.userData.torches.forEach((m, i) => { const s = out[i]; m.visible = !!s; if (s) { m.position.set(s.x + 1.2, s.y + 5, s.z); m.scale.y = 1 + 0.25 * Math.sin(clock * 11 + i * 2); } });
+  }
   moveCamera(dt);
   view.renderer.render(view.scene, view.camera);
   if (document.body.classList.contains('intro')) return;
   placeLabels(); placeGrips();
+  $('needle').style.transform = `rotate(${view.controls.heading()}rad)`;
   uiClock += dt;
   if (uiClock > 0.5) {
     uiClock = 0;
-    drawTop();
+    drawTop(); drawBanner(); drawGuide();
+    if (ui.finished) { ui.finished = false; toast('That’s the basics. The mountain is yours.'); }
     if (state.night) return;
+    if (Math.floor(state.hour) !== savedHour) { savedHour = Math.floor(state.hour); save(); }
+    for (const l of state.lifts) if (held(l) !== !!l.told) { l.told = held(l); toast(`${l.name} ${l.told ? 'has stopped. It should run again by ' + (l.hold[1] > 12 ? '1 PM' : 'noon') : 'is running again'}.`); }
     if (!busy()) drawPanel();
     if (ui.pick && ui.tool === 'look' && !$('tray').matches(':active')) drawTray();
     if (['traffic', 'mood', 'snow'].includes(ui.lens)) paintLens(ui.lens);
@@ -59,7 +71,7 @@ function frame() {
 const busy = () => $('panel').matches(':active') || $('page').contains(document.activeElement);
 
 /** @private */
-function evening() { closeDay(); document.body.classList.add('night'); setTool('look'); drawTop(); drawReport(); startCats(); }
+function evening() { closeDay(); document.body.classList.add('night'); setTool('look'); drawTop(); drawBanner(); drawGuide(); drawReport(); startCats(); showEvent(); save(); }
 
 /** @private Each shed's snowcats work the runs they were given, all night. */
 function startCats() {
@@ -89,6 +101,22 @@ function flyTo(x, z, dist, high = 0.55, side = 0.15) {
   goal.pos.set(x + side * dist, y + high * dist, z + dist);
   goal.on = true;
 }
+/** @private Go and look at something without turning the view. It ends up in the middle of the space the panels leave. */
+function lookAt(x, z, dist) {
+  const { camera, controls } = view, a = controls.heading(), tilt = clamp(controls.tilt(), 0.5, 1.12), f = freeArea(), left = innerWidth <= 860 ? 0 : 8;
+  const k = dist * 2 * Math.tan(camera.fov * Math.PI / 360) / f.h, dx = ((f.right + left) / 2 - f.w / 2) * k, dy = clamp(((f.top + f.bottom) / 2 - f.h / 2) * k / Math.cos(tilt), -dist * 0.5, dist * 0.5);
+  const tx = x - Math.cos(a) * dx - Math.sin(a) * dy, tz = z + Math.sin(a) * dx - Math.cos(a) * dy, y = heightAt(x, z), out = Math.sin(tilt) * dist;
+  goal.at.set(tx, y, tz);
+  goal.pos.set(tx + Math.sin(a) * out, y + Math.cos(tilt) * dist, tz + Math.cos(a) * out);
+  goal.on = true;
+}
+/** @private Put up, move or take down what the day's event needs. */
+function showEvent() {
+  if (view.show) { view.scene.remove(view.show); view.show.traverse((m) => m.geometry?.dispose()); view.show = null; }
+  const v = state.event;
+  if (v && (!v.trail || state.trails.includes(v.trail))) { view.show = eventModel(v, PLAZA); view.scene.add(view.show); }
+  view.shadowAge = 99;
+}
 /** @private */
 function moveCamera(dt) {
   const { camera, controls } = view, ease = 1 - Math.exp(-dt * 2.6);
@@ -105,8 +133,7 @@ function moveCamera(dt) {
     camera.position.lerp(goal.pos, ease); controls.target.lerp(goal.at, ease);
     if (camera.position.distanceTo(goal.pos) < 4) goal.on = false;
   }
-  controls.target.x = clamp(controls.target.x, -1150, 1150); controls.target.z = clamp(controls.target.z, -1150, 1150);
-  controls.update();
+  controls.update(dt);
   const floor = heightAt(camera.position.x, camera.position.z) + 9;
   if (Math.max(Math.abs(camera.position.x), Math.abs(camera.position.z)) < 1200 && camera.position.y < floor) camera.position.y = floor;
 }
@@ -201,7 +228,7 @@ function setTool(tool) {
   ui.kind = { lift: 'double', trail: 36, building: 'lodge', trees: 'plant' }[tool];
   ui.group = 'base'; ui.styles = false;
   // One finger paints with the tree brush, so moving the view takes two.
-  view.controls.touches.ONE = tool === 'trees' ? null : T.TOUCH.PAN; view.controls.mouseButtons.LEFT = tool === 'trees' ? null : T.MOUSE.PAN;
+  view.controls.brush = tool === 'trees';
   sketch.pts = []; sketch.hover = null; sketch.rot = 0;
   // A building appears in the middle of the view straight away, ready to drag, tap elsewhere or turn.
   if (tool === 'building') { const f = freeArea(), p = pickGround(f.right / 2, (f.top + f.h * 0.55) / 2); if (p) sketch.pts = [p]; }
@@ -247,6 +274,7 @@ function reshape() {
   for (const t of state.trails) t.kept = t.count || 0;
   rebuild();
   for (const t of state.trails) t.count = t.kept;
+  showEvent();
   if (ui.pick?.kind === 'paths') { const item = state.paths.find((q) => q.kept && q.kept === ui.pick.item.kept); ui.pick = item ? { kind: 'paths', item } : null; }
   if (ui.pick && !state[ui.pick.kind].includes(ui.pick.item)) ui.pick = null;
   makeLabels(); makeGrips(); if (ui.park && !state.trails.includes(ui.park)) setTool('look'); if (ui.tool === 'look') drawTray(); else drawSketch(); paintLens(ui.lens); drawTop(); drawPanel(); save();
@@ -360,21 +388,21 @@ function listen() {
   });
   canvas.addEventListener('pointermove', (e) => { if (!painting || !e.isPrimary || performance.now() - lastHover < 40) return; lastHover = performance.now(); const p = pickGround(e.clientX, e.clientY); if (p) strokeAt(p); });
   for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, (e) => { if (painting && e.isPrimary) { painting = false; strokeEnd(); } });
-  let down = null, lastHover = 0, drag = null;
+  let lastHover = 0, drag = null;
   // Dragging the building you are placing moves it. This runs before the camera hears the touch.
   $('stage').addEventListener('pointerdown', (e) => {
     if (!siting() || !sketch.pts.length || !e.isPrimary) return;
     const p = pickGround(e.clientX, e.clientY), b = sketch.pts[0];
-    if (p && Math.hypot(p.x - b.x, p.z - b.z) < Math.max(BUILDINGS[ui.kind].r, view.camera.position.distanceTo(view.controls.target) * 0.05)) { drag = { x: b.x - p.x, z: b.z - p.z }; view.controls.enabled = false; }
+    if (p && Math.hypot(p.x - b.x, p.z - b.z) < Math.max(BUILDINGS[ui.kind].r, view.camera.position.distanceTo(view.controls.target) * 0.05)) { drag = { id: e.pointerId, x: b.x - p.x, z: b.z - p.z }; view.controls.enabled = false; }
   }, true);
   addEventListener('pointermove', (e) => {
-    if (!drag || performance.now() - lastHover < 40) return;
+    if (!drag || e.pointerId !== drag.id || performance.now() - lastHover < 40) return;
     lastHover = performance.now();
     const p = pickGround(e.clientX, e.clientY);
     if (p) { sketch.pts = [{ x: p.x + drag.x, z: p.z + drag.z }]; drawSketch(); }
   });
-  for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => { if (drag) { drag = null; view.controls.enabled = true; } });
-  canvas.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; goal.on = false; });
+  for (const t of ['pointerup', 'pointercancel']) addEventListener(t, (e) => { if (drag && e.pointerId === drag.id) { drag = null; view.controls.enabled = true; } });
+  view.controls.started = () => { goal.on = false; ui.moved = (ui.moved || 0) + 1; };
   canvas.addEventListener('pointermove', (e) => {
     if (!['lift', 'trail'].includes(ui.tool) || e.pointerType === 'touch' || e.buttons || performance.now() - lastHover < 60) return;
     if (ui.tool === 'lift' && sketch.pts.length === 2) return;
@@ -383,7 +411,7 @@ function listen() {
     if (p) { sketch.hover = snap(p); drawSketch(); }
   });
   canvas.addEventListener('pointerup', (e) => {
-    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+    if (!view.controls.tapped(e) || drag) return;
     if (ui.tool === 'trees') return;
     if (ui.tool === 'park') { const t = runAt(e.clientX, e.clientY); if (t && t !== ui.park) openPark(t); return; }
     if (ui.tool === 'views') return setTool('look');
@@ -409,6 +437,17 @@ function listen() {
     if (e.key === 'Backspace') { if (ui.bend != null) removeBend(); else if (['lift', 'trail'].includes(ui.tool)) act.back(); }
     if (e.key === ' ' && document.activeElement === document.body) { e.preventDefault(); act.speed(ui.speed ? 0 : 1); }
   });
+  addEventListener('keydown', (e) => { if (e.key === 'Home' && !document.body.classList.contains('intro')) act.camera('front'); });
+  // Keep the browser from zooming the whole page or going back when a gesture starts on the panels.
+  document.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+  document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  // Leaving the page mid-day keeps the day. Phones may never fire a real "close".
+  const keep = () => { if (ui.playing && !dragging()) save(); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) keep(); });
+  addEventListener('pagehide', keep);
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; keep(); });
+  canvas.addEventListener('webglcontextrestored', () => { lost = false; view.shadowAge = 99; toast('The view had to restart. Your day is safe.'); });
   $('panelBtn').addEventListener('click', () => { setTool('look'); document.body.classList.toggle('panel'); });
 }
 
@@ -452,7 +491,7 @@ const act = {
   showNote(v) {
     const { item } = ui.notes[v[0]][+v.slice(1)], kind = ['lifts', 'trails', 'buildings'].find((k) => state[k].includes(item));
     if (!kind) return toast('That’s no longer on the mountain.');
-    if (state.night) act.morning();
+    if (state.night && act.morning() === false) return;
     act.look(state[kind].indexOf(item), kind);
   },
   // Walking paths: widen one, hand it back to the game, or take it away for good.
@@ -524,12 +563,36 @@ const act = {
   lens(v) { ui.lens = v || null; paintLens(ui.lens); drawLegend(); drawRibbons(); labelNumbers(); drawTray(); },
   labels(v) { ui.labels = v; makeLabels(); drawTray(); },
   camera(v) { const s = view.summit; ({ front: () => flyTo(20, 120, 1500, 0.34, 0), above: () => flyTo(20, 60, 60, 26, 0), village: () => flyTo(PLAZA.x, PLAZA.z + 20, 230, 0.45, -0.4), summit: () => flyTo(s[0], s[1] + 60, 380, 0.4, 0.5) })[v](); },
-  look(v, k) { const q = state[k][v]; pick(k, q); if (k === 'buildings') flyTo(q.x, q.z, 210); else if (k === 'lifts') flyTo((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2, q.len * 0.9); else { const p = q.line[(q.line.length / 2) | 0]; flyTo(p[0], p[1], 430); } },
+  look(v, k) { const q = state[k][v]; pick(k, q); if (k === 'buildings') lookAt(q.x, q.z, 210); else if (k === 'lifts') lookAt((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2, Math.max(180, q.len * 1.15)); else { const p = q.line[(q.line.length / 2) | 0]; lookAt(p[0], p[1], Math.max(380, q.length * 0.8)); } },
   toggle(v, k) { state[k][v].open = !state[k][v].open; drawRibbons(); drawPanel(); },
   groom(v) { state.trails[v].groom = !state.trails[v].groom; drawPanel(); const why = groomPlan().missed.get(state.trails[v]); toast(why || (state.trails[v].groom ? 'The snowcats will groom it tonight.' : 'Left natural from tonight.')); },
   snow() { state.snowmaking = !state.snowmaking; drawPanel(); },
   loan(v) { v = +v < 0 ? -Math.min(-v, state.debt) : +v; state.debt += v; state.cash += v; drawPanel(); drawTop(); },
+  // Turn the view back to face the mountain, or step in and out.
+  north() { view.controls.orbit(-view.controls.heading(), 0); },
+  nearer(v) { goal.on = false; view.controls.zoom(+v); },
+  event(v) { ui.event = ui.event === v ? null : v; drawPanel(); drawGuide(); },
+  book(v, k) { if (state.night) return toast('Wait for morning to book.'); book(k, +v); save(); drawTop(); drawPanel(); toast('It’s booked. Have everything ready by the morning.'); },
+  unbook(v) { unbook(v); save(); drawTop(); drawPanel(); },
+  watch() {
+    const v = state.event;
+    if (!v) return;
+    setTool('look'); document.body.classList.remove('panel');
+    const p = v.trail ? v.trail.line[Math.max(0, v.trail.line.length - 10)] : [PLAZA.x - 34, PLAZA.z + 6];
+    lookAt(p[0], p[1], v.trail ? 210 : 150);
+  },
+  calm() { state.calm = !state.calm; state.trouble = null; save(); drawPanel(); },
+  settle(v) {
+    if (['fix', 'plough'].includes(v) && state.cash < state.trouble.price) return toast('You can’t afford that tonight.');
+    state.trouble.choice = v; save(); drawReport();
+  },
+  perk(v) { ui.perk = v; drawReport(); },
+  skipGuide() { state.guide = null; save(); drawGuide(); },
   morning() {
+    if (state.season.day >= SEASON) {
+      if (!ui.perk) { toast('Pick a bonus first.'); return false; }
+      endSeason(ui.perk); ui.perk = null;
+    }
     $('report').hidden = true; document.body.classList.remove('night');
     for (const c of cats) view.scene.remove(c.m);
     cats = [];
@@ -542,17 +605,32 @@ const act = {
 function start(n) {
   for (const c of cats) view.scene.remove(c.m);
   cats = []; ui.pick = null; ui.lens = null; forget(); paintLens(null); drawLegend(); $('report').hidden = true;
-  if (n === 'saved') loadSaved(); else { loadResort(n); save(); }
-  openDay(); warmUp();
+  if (n === 'saved') loadSaved(); else loadResort(n);
   document.body.classList.remove('intro', 'panel', 'night');
+  const day = n === 'saved' && saved().day;
+  if (day) resume(day); else { openDay(); warmUp(); }
+  showEvent(); ui.playing = true; ui.moved = 0; ui.event = ui.perk = null; savedHour = Math.floor(state.hour);
+  if (n !== 'saved') save();
   ui.tab = n ? 'mountain' : 'progress'; ui.speed = 1;
   makeLabels(); setTool('look'); drawTop(); drawSpeed(); drawPanel();
   view.camera.position.set(-420, 560, 1700); view.controls.target.set(0, 180, 60);
+  if (state.night) { document.body.classList.add('night'); drawReport(); startCats(); }
   if (n) flyTo(20, 170, 1230, 0.4, -0.2); else flyTo(0, 390, 720, 0.42, -0.3);
 }
 
 /** @private Run the first part of the morning so the mountain is already alive when you arrive. */
 function warmUp() { for (let i = 0; i < 2400; i++) { stepEconomy(0.096); stepCrowd(0.09, priceMood()); } }
+
+/** @private Pick a saved day up where it was left: the same hour and takings, with about as many people out. */
+function resume(day) {
+  openDay();
+  if (day.closed) { state.night = true; state.hour = 20; state.event = null; state.stageUp = day.up ? STAGES[state.stage - 1] : null; return; }
+  const v = state.event;
+  state.hour = day.hour;
+  if (v) v.sent = clamp(Math.ceil((day.hour - v.e.from) / (v.e.to - v.e.from - 0.6) * v.field), 0, v.field);
+  for (let i = 0; i < 2000; i++) { if (i < 1200) crowd.due += day.here / 1200; stepCrowd(0.09, priceMood()); }
+  Object.assign(state, { arrived: day.arrived, nightGuests: day.nightGuests, sold: day.sold, today: { ...state.today, ...day.today } });
+}
 
 /** @private Let the page paint between slow steps. */
 const breathe = () => new Promise((r) => setTimeout(r, 30));
@@ -560,7 +638,7 @@ const breathe = () => new Promise((r) => setTimeout(r, 30));
 /** @private */
 async function boot() {
   const old = saved();
-  $('starts').innerHTML = [...(old ? [['Carry on', `${STAGES[old.stage].name}, day ${old.dayNo}, ${money(old.cash)} in the bank.`, 'saved']] : []), ['Start with one chair', 'Opening day. Two runs, $95,000 and a lot of mountain.'], ['Jump to season four', 'A busy ski area that has outgrown its lifts.'], ['Visit season ten', 'Five lifts, thirteen trails and the summit open.']].map(([t, n, k], i) => `<button data-n="${k || i - (old ? 1 : 0)}" disabled>${t}<small>${n}</small></button>`).join('');
+  $('starts').innerHTML = [...(old ? [['Carry on', `${STAGES[old.stage].name}, winter ${old.season?.no || 1}, day ${old.season?.day || old.dayNo}, ${money(old.cash)} in the bank.`, 'saved']] : []), ['Start with one chair', 'Opening day. Two runs, $125,000 and a lot of mountain.'], ['Jump to season four', 'A busy ski area that has outgrown its lifts.'], ['Visit season ten', 'Five lifts, thirteen trails and the summit open.']].map(([t, n, k], i) => `<button data-n="${k || i - (old ? 1 : 0)}" disabled>${t}<small>${n}</small></button>`).join('');
   await breathe();
   setupScene($('view'));
   generate();

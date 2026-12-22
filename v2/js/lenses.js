@@ -11,12 +11,12 @@ export const FOOD_REACH = 240;       // metres a hungry skier will go for food
 
 export const LENSES = {
   map: { name: 'Trail map', note: 'Every run in its rating color', legend: [['#1f8a4c', 'Easier'], ['#1467c8', 'More difficult'], ['#15191c', 'Most difficult'], ['#d93f12', 'Closed']] },
-  traffic: { name: 'Traffic', note: 'Where skiers bunch up', legend: [['#7fa3cc', 'Quiet'], ['#2e9e5b', 'Steady'], ['#e3a21a', 'Busy'], ['#d93a2b', 'Packed']] },
-  mood: { name: 'Mood', note: 'Where people are happy or fed up', legend: [['#d93a2b', 'Fed up'], ['#e3a21a', 'Okay'], ['#2e9e5b', 'Happy']] },
+  traffic: { name: 'Traffic', note: 'Where skiers bunch up', legend: [['#a9c6e3', 'Quiet'], ['#2477c9', 'Steady'], ['#e3a21a', 'Busy'], ['#d93a2b', 'Packed']] },
+  mood: { name: 'Mood', note: 'Where people are happy or fed up', legend: [['#d93a2b', 'Fed up'], ['#e3a21a', 'Okay'], ['#2477c9', 'Happy']] },
   food: { name: 'Food reach', note: 'Runs too far from a meal', legend: [['#e9a63a', 'Food nearby'], ['#d93a2b', 'Run with none nearby']] },
-  snow: { name: 'Snow', note: 'How each run is skiing today', legend: [['#3b7be0', 'Powder'], ['#2e9e5b', 'Groomed'], ['#e3a21a', 'Packed'], ['#d93a2b', 'Skied off']] },
-  groom: { name: 'Grooming', note: 'What the snowcats will cover tonight', legend: [['#2e9e5b', 'Groomed tonight'], ['#d93a2b', 'Out of reach or range'], ['#7fa3cc', 'Left natural'], ['#cfe6d8', 'Shed reach']] },
-  patrol: { name: 'Patrol', note: 'Where help comes quickly', legend: [['#2e9e5b', 'Patrolled'], ['#d93a2b', 'No patrol nearby'], ['#cfe6d8', 'Hut reach']] },
+  snow: { name: 'Snow', note: 'How each run is skiing today', legend: [['#2456c4', 'Powder'], ['#62bde6', 'Groomed'], ['#e3a21a', 'Packed'], ['#d93a2b', 'Skied off']] },
+  groom: { name: 'Grooming', note: 'What the snowcats will cover tonight', legend: [['#2477c9', 'Groomed tonight'], ['#d93a2b', 'Out of reach or range'], ['#8a9396', 'Left natural'], ['#cfe0f2', 'Shed reach']] },
+  patrol: { name: 'Patrol', note: 'Where help comes quickly', legend: [['#2477c9', 'Patrolled'], ['#d93a2b', 'No patrol nearby'], ['#cfe0f2', 'Hut reach']] },
   steep: { name: 'Steepness', note: 'Plan runs before you cut them', legend: [['#1f8a4c', 'Easier'], ['#1467c8', 'More difficult'], ['#15191c', 'Most difficult'], ['#d93a2b', 'Experts only']] }
 };
 

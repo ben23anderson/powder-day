@@ -7,7 +7,8 @@ import { LIFTS, specOf, STAGES } from './data.js';
 import { FLEET } from './models.js';
 import { featUpkeep } from './park.js';
 import { CAT, LIGHTS, catCount, groomTonight, nightOn, nightShare, closing, patrol, patrolShare } from './ops.js';
-import { bookedOn, EVENTS, openEvent, closeEvent, forecastTrouble, startTrouble, perk } from './events.js';
+import { hosted, bookedOn, EVENTS, openEvent, closeEvent, forecastTrouble, startTrouble, perk } from './events.js';
+import { condition } from './lenses.js';
 import { clamp, rng } from './terrain.js';
 
 const LINES = { tickets: 0, tram: 0, food: 0, lessons: 0, rentals: 0, apres: 0, events: 0, rooms: 0, lifts: 0, staff: 0, grooming: 0, snow: 0, upkeep: 0, lights: 0, claims: 0, interest: 0 };
@@ -23,7 +24,7 @@ export const loanLimit = () => [250000, 900000, 2500000, 5000000][state.stage];
 function worthOf() {
   let worth = 12;
   for (const l of state.lifts) if (l.open) worth += LIFTS[l.type].worth;
-  for (const t of openTrails()) worth += (2 + (t.smooth ? 0.8 : 0) + (t.lit ? 1 : 0)) * Math.min(1, t.length / 600) + t.length / 900;
+  for (const t of openTrails()) worth += (2 + (t.smooth ? 0.8 : 0) + (t.lit ? 1 : 0)) * (condition(t) === 3 ? 0.5 : 1) * Math.min(1, t.length / 600) + t.length / 900;
   worth += Math.max(0, ...openTrails().map((t) => (t.park ? t.park.score / 9 : 0)));
   // A second lodge or hotel adds less than the first.
   const seen = {};
@@ -31,8 +32,10 @@ function worthOf() {
   return worth;
 }
 
+/** @private Past a small hill's worth, each addition lifts the price a little less, so income doesn't run away. */
+const goingRate = (worth) => (worth < 60 ? worth : Math.sqrt(60 * worth));
 // What one lift ride here is worth to a guest, to the nearest quarter.
-export const fairPrice = () => Math.max(1, Math.round(worthOf() * (0.6 + state.reputation / 125) / RIDES * 4) / 4);
+export const fairPrice = () => Math.max(1, Math.round(goingRate(worthOf()) * (0.6 + state.reputation / 125) / RIDES * 4) / 4);
 
 // Prices are kept as a share of what's fair, so they rise by themselves as the resort gets better.
 export const ridePrice = (markup = state.markup) => Math.max(0.25, Math.round(fairPrice() * markup * 4) / 4);
@@ -45,13 +48,16 @@ export const tramPull = () => clamp(keen(state.tramMarkup), 0.01, 1.6);
 
 export function parkingCap() { return state.buildings.reduce((n, b) => n + (specOf(b).cars || 0), 0); }
 
+/** @private Share of the open runs that start the day worn. Word gets round, and up to a quarter of guests stay home. */
+const wornShare = () => openTrails().filter((t) => !t.smooth && (t.passes || 0) * 36 / (t.length * t.width) > 0.3).length / Math.max(1, openTrails().length);
+
 // Guests a day would bring at this price.
 export function demand(weather = state.weather, date = state.date) {
   const pull = clamp(keen(state.markup), 0, 1.6);
   const show = bookedOn(state.season.day + Math.round((date - state.date) / 864e5));
   const sky = { clear: 1.05, cloud: 0.95, snow: 1.1 }[weather], weekend = [0, 6].includes(date.getDay()) ? 1.25 : 0.9;
-  const want = STAGES[state.stage].market * worthOf() * (0.35 + state.reputation / 100) * pull * sky * weekend * clamp(openTrails().length / 3, 0, 1) * (weekend > 1 ? 1 + 0.15 * perk('crowd') : 1) * (show && !show.off ? EVENTS[show.key].crowd : 1);
-  return Math.round(Math.min(want, roomFor(), FLEET * FIG) / FIG) * FIG;
+  const want = STAGES[state.stage].market * worthOf() * (0.35 + state.reputation / 100) * pull * sky * weekend * (1 - 0.25 * wornShare()) * clamp(openTrails().length / 3, 0, 1) * (weekend > 1 ? 1 + 0.15 * perk('crowd') : 1) * (show && !show.off ? EVENTS[show.key].crowd : 1);
+  return Math.round(Math.min(want, roomFor() * (show && !show.off ? EVENTS[show.key].crowd : 1), FLEET * FIG) / FIG) * FIG;
 }
 // Rooms to stay the night in.
 export const rooms = () => state.buildings.reduce((n, b) => n + (specOf(b).beds || 0), 0);
@@ -61,7 +67,7 @@ export const roomFor = () => parkingCap() + rooms() * 1.8;
 export const priceMood = () => clamp((1 - state.markup) * 22, -16, 8);
 
 export function openDay() {
-  state.today = { ...LINES };
+  state.today = { ...LINES, worn: wornShare() };
   openEvent();
   state.expected = demand() * (state.late || 1); state.sold = state.markup;   // today's guests pay the rate they came for
   state.arrived = 0; state.nightGuests = 0; state.hour = 8.5; state.night = false; state.stageUp = null;
@@ -106,8 +112,8 @@ export function closeDay() {
   t.rooms = rooms() * clamp(0.3 + state.reputation / 150, 0, 0.96) * [90, 120, 170, 240][state.stage];
   const profit = Object.keys(LINES).reduce((s, k) => s + (COSTS.includes(k) ? -t[k] : t[k]), 0), mood = averageMood();
   state.cash += profit;
-  // Word gets round when someone is left lying on a run.
-  const shift = clamp((mood - state.reputation) * 0.16, -6, 5) - Math.min(2, patrol.left * 0.3);
+  // Word gets round about worn runs, and when someone is left lying on one.
+  const shift = clamp((mood - 16 * (t.worn || 0) - state.reputation) * 0.16, -6, 5) - Math.min(2, patrol.left * 0.3);
   const was = state.reputation;
   state.reputation = clamp(state.reputation + shift + (show ? show.fame : 0), 5, 99);
   state.bestGuests = Math.max(state.bestGuests, guests); state.bestProfit = Math.max(state.bestProfit, profit);
@@ -120,10 +126,17 @@ export function closeDay() {
   clearCrowd();
 }
 
+/** @private The wear an ungroomed run still has in the morning. New snow hides about half of it. */
+const leftOver = (t) => (t.passes || 0) * (state.weather === 'snow' ? 0.5 : 0.8);
+// Runs no snowcat will reach tonight that will ski badly tomorrow.
+export const wornTomorrow = () => openTrails().filter((t) => !t.smooth && leftOver(t) * 36 / (t.length * t.width) > 0.3);
+// What it costs to hire a snowcat for those runs, for one night.
+export const hirePrice = (runs) => Math.round(runs.reduce((n, t) => n + t.length, 0) * 2.2 / 100) * 100;
+
 export function nextMorning() {
   // Overnight weather and what it does to the snow.
   if (state.weather === 'snow') { state.fresh = 5 + Math.round(rnd() * 6); state.base += state.fresh * 0.5; } else state.fresh = Math.max(0, state.fresh - 3);
-  for (const t of state.trails) t.passes = t.smooth || state.fresh > 4 ? 0 : (t.passes || 0) * 0.5;
+  for (const t of state.trails) t.passes = t.smooth ? 0 : leftOver(t);
   state.base = clamp(state.base - (state.weather === 'clear' ? 1.2 : 0.4) + (state.snowmaking ? 2 : 0), 8, 120);
   state.weather = state.tomorrow;
   state.tomorrow = ['clear', 'clear', 'cloud', 'snow', 'snow'][(rnd() * 5) | 0];
@@ -147,6 +160,6 @@ export function reasons() {
 }
 
 export function goals() {
-  const s = { openTrails: openTrails().filter((t) => t.length > 350).length, bestGuests: state.bestGuests, bestProfit: state.bestProfit, swift: state.lifts.filter((l) => LIFTS[l.type].slow).length, reputation: Math.round(state.reputation), debt: state.debt, top: state.buildings.filter((b) => b.level > 2).length, cats: catCount(), patrolled: Math.round(patrolShare() * 100), lit: openTrails().filter((t) => t.lit).length, count: countOf };
+  const s = { openTrails: openTrails().filter((t) => t.length > 350).length, bestGuests: state.bestGuests, bestProfit: state.bestProfit, swift: state.lifts.filter((l) => LIFTS[l.type].slow).length, reputation: Math.round(state.reputation), debt: state.debt, top: state.buildings.filter((b) => b.level > 2).length, cats: catCount(), patrolled: Math.round(patrolShare() * 100), lit: openTrails().filter((t) => t.lit).length, title: hosted('cup') ? 1 : 0, count: countOf };
   return STAGES[state.stage].goals.map(([name, test]) => { const [have, need] = test(s); return { name, have, need, done: have >= need }; });
 }

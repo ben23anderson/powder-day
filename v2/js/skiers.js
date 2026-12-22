@@ -144,7 +144,7 @@ function startRun(s, t, at = 0) {
   else if (d === 1) mood(s, -2, `${t.name} is a step up for me. Slow and steady.`);
   else if (d === 0) mood(s, 2.7, `${t.name} is exactly my kind of run.`, 'fit', t);
   else mood(s, 0.8, `Easy laps on ${t.name}.`);
-  if (condition(t) === 3) mood(s, -1.5, `${t.name} is skied off.`, 'worn', t);
+  if (condition(t) === 3) mood(s, -3, `${t.name} is skied off.`, 'worn', t);
   if (!t.smooth && s.skill < 2 && condition(t) === 2) mood(s, -1.8, `${t.name} wasn’t groomed last night.`, 'rough', t);
   if (condition(t) === 0) mood(s, 2, `Powder on ${t.name}!`, 'powder', t);
 }

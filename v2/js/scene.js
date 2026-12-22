@@ -29,7 +29,7 @@ export function setupScene(canvas) {
   const controls = cameraControls(camera, canvas);
   const sun = new T.DirectionalLight(0xffffff, 3);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(3072, 3072);
+  sun.shadow.mapSize.setScalar(Math.min(innerWidth, innerHeight) < 600 ? 1536 : 3072);
   sun.shadow.normalBias = 2.2;
   const sky = new T.HemisphereLight(0xbcd6f5, 0x8f9db0, 1);
   scene.add(sun, sun.target, sky);
@@ -116,7 +116,7 @@ export function updateSky(hour, cloud, snowing, seconds, dt) {
   view.snow.material.uniforms.uEye.value.copy(camera.position);
   // Shadows are redrawn a few times a second and cover only what the camera is looking at.
   view.shadowAge += dt;
-  if (view.shadowAge > 0.3) {
+  if (view.shadowAge > (view.idle ? 90 : 0.3)) {
     view.shadowAge = 0;
     detailForest();
     const reach = clamp(camera.position.distanceTo(controls.target) * 0.95, 160, 1500), cam = sun.shadow.camera;

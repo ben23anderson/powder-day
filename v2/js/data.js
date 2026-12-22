@@ -65,7 +65,7 @@ export const STAGES = [
   { name: 'Ski area', market: 16.5, grant: 180000, story: 'People drive up from the city now. They expect short lines and a hot lunch.', unlocks: 'Gondola, eight-packs, high-speed six-packs',
     goals: [['Run a high-speed chair', (s) => [s.swift, 1]], ['Open 8 trails', (s) => [s.openTrails, 8]], ['Put patrol within reach of 60% of your runs', (s) => [s.patrolled, 60]], ['Reach 64 reputation', (s) => [s.reputation, 64]]] },
   { name: 'Regional resort', market: 17.5, grant: 500000, story: 'Weekends sell out. The summit is still closed, and everyone asks about it.', unlocks: 'Aerial tram, the destination market',
-    goals: [['Put a gondola on the mountain', (s) => [s.count('gondola'), 1]], ['Light a run for night skiing', (s) => [s.lit, 1]], ['Open a slopeside hotel', (s) => [s.count('hotel'), 1]], ['Bring 2 buildings to their top level', (s) => [s.top, 2]], ['Host 2,200 guests in a day', (s) => [s.bestGuests, 2200]]] },
+    goals: [['Put a gondola on the mountain', (s) => [s.count('gondola'), 1]], ['Light a run for night skiing', (s) => [s.lit, 1]], ['Open a slopeside hotel', (s) => [s.count('hotel'), 1]], ['Bring 2 buildings to their top level', (s) => [s.top, 2]], ['Win Silver or better at the Grand Downhill', (s) => [s.title, 1]]] },
   { name: 'Destination', market: 18.5, grant: 0, story: 'They fly in for this. You built it one run at a time.', unlocks: '',
     goals: [['Reach 85 reputation', (s) => [s.reputation, 85]], ['Pay off the bank', (s) => [s.debt ? 0 : 1, 1]]] }
 ];

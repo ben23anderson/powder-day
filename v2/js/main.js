@@ -9,12 +9,12 @@ import { ribbon, ring, wipe } from './draw.js';
 import { past, setupEdit, forget, change, undo, redo, liftPrice, trailPrice, lightPrice, siteProblem, liftProblem, trailFacts, trailRibbon, snapTop, makeGrips, placeGrips, sketchGrip, cancelDrag, dragging, removeBend, keepPath, begin, commit, strokeStart, strokeAt, strokeEnd } from './edit.js';
 import { FEATS, newFeat, drawPark, featSpot, span, studyPark } from './park.js';
 import { crowd, stepCrowd, drawCrowd, sendRider, onHill, FIG } from './skiers.js';
-import { openDay, stepEconomy, closeDay, nextMorning, priceMood, fairPrice, fairTram, ridePrice, tramPrice } from './economy.js';
+import { wornTomorrow, hirePrice, openDay, stepEconomy, closeDay, nextMorning, priceMood, fairPrice, fairTram, ridePrice, tramPrice } from './economy.js';
 import { LIFTS, BUILDINGS, spec, specOf, LEVELS, RESORTS, STAGES, PLAZA } from './data.js';
 import { $, ui, money, drawTop, drawSpeed, drawPanel, drawDock, drawTray, drawParkFigures, drawLegend, drawReport, lineText, priceNote, tramNote, toast } from './ui.js';
 import { paintLens, conditionName, patrolledText } from './lenses.js';
 import { drawBanner, drawGuide } from './season-ui.js';
-import { SEASON, book, unbook, endSeason, held } from './events.js';
+import { setPlan, bookedOn, answer, SEASON, book, unbook, endSeason, held } from './events.js';
 import { CAT, catCount, groomPlan, nightOn, closing } from './ops.js';
 
 const TRAIL_NAMES = ['Cornice', 'Backlight', 'Cold Smoke', 'Tumbleweed', 'Ptarmigan', 'Second Cup', 'Lost Glove', 'Moose Drool', 'Afterglow', 'Switchback', 'Ghost Pine', 'Last Call'];
@@ -31,7 +31,8 @@ function frame() {
   clock += dt; easeOff(dt);
   if (!state.night) {
     // Fast speeds take several small steps, so skiers never jump past a turn.
-    const total = dt * ui.speed, steps = Math.ceil(total / 0.09);
+    if (ui.skip) skipOn();
+    const total = ui.skip ? 0 : dt * ui.speed, steps = Math.ceil(total / 0.09);
     for (let i = 0; i < steps; i++) { stepEconomy(total / steps); stepCrowd(total / steps, priceMood()); }
     if (state.hour >= closing()) evening();
   } else driveCats(dt);
@@ -43,12 +44,15 @@ function frame() {
   glow.opacity = night * 0.36 * (nightOn() && !state.night ? 1 : 0.25);
   drawCrowd(skiers, skis, ui.lens === 'mood');
   view.cars.count = Math.round(view.cars.userData.bays * clamp(onHill() / Math.max(1, view.cars.userData.bays * 7), 0, 1));
-  if (view.show) view.show.userData.fans.forEach((m, i) => { m.position.y = Math.abs(Math.sin(clock * 5 + i * 1.6)) * (state.event && state.hour >= state.event.e.from && state.hour < state.event.e.to ? 0.9 : 0); });
+  if (view.show) view.show.userData.fans.forEach((m, i) => { m.position.y = Math.abs(Math.sin(clock * 5 + i * 1.6)) * (state.event && state.hour >= state.event.from && state.hour < state.event.to ? 0.9 : 0); });
   if (view.show?.userData.torches) {
     const out = crowd.list.filter((s) => s.racer?.torch);
     view.show.userData.torches.forEach((m, i) => { const s = out[i]; m.visible = !!s; if (s) { m.position.set(s.x + 1.2, s.y + 5, s.z); m.scale.y = 1 + 0.25 * Math.sin(clock * 11 + i * 2); } });
   }
   moveCamera(dt);
+  // Nothing moves while the game is paused and the view is still, so its shadows can stay as they are.
+  view.idle = !ui.speed && !ui.skip && !state.night && lastView.equals(view.camera.position);
+  lastView.copy(view.camera.position);
   view.renderer.render(view.scene, view.camera);
   if (document.body.classList.contains('intro')) return;
   placeLabels(); placeGrips();
@@ -56,6 +60,7 @@ function frame() {
   uiClock += dt;
   if (uiClock > 0.5) {
     uiClock = 0;
+    if (state.event?.fresh) { state.event.fresh = false; if (ui.speed > 1) { ui.speed = 1; drawSpeed(); } }
     drawTop(); drawBanner(); drawGuide();
     if (ui.finished) { ui.finished = false; toast('That’s the basics. The mountain is yours.'); }
     if (state.night) return;
@@ -78,11 +83,20 @@ function easeOff(dt) {
   slow = 0;
   if (sharp > 0.8) { sharp = Math.max(0.8, sharp * 0.8); view.renderer.setPixelRatio(sharp); }
 }
+/** @private Run the day as fast as the device can, and stop for anything the player should see. */
+function skipOn() {
+  const until = performance.now() + 24, v = state.event, wait = v && state.hour < v.from ? v.from : 99;
+  while (performance.now() < until && state.hour < closing()) {
+    stepEconomy(0.09); stepCrowd(0.09, priceMood());
+    if (state.hour >= wait || v?.fresh) { ui.skip = false; ui.speed = 1; drawSpeed(); drawTop(); drawBanner(); return; }
+  }
+  if (state.hour >= closing()) { ui.skip = false; ui.speed = 1; drawSpeed(); }
+}
 /** @private Don't redraw the panel from under someone's finger, or while they are part-way through reading it with a keyboard. */
 const busy = () => $('panel').matches(':active') || $('page').contains(document.activeElement);
 
 /** @private */
-function evening() { closeDay(); document.body.classList.add('night'); setTool('look'); drawTop(); drawBanner(); drawGuide(); drawReport(); startCats(); showEvent(); save(); }
+function evening() { closeDay(); flyTo(PLAZA.x, PLAZA.z - 160, 620, 0.5, -0.2); document.body.classList.add('night'); setTool('look'); drawTop(); drawBanner(); drawGuide(); drawReport(); startCats(); showEvent(); save(); }
 
 /** @private Each shed's snowcats work the runs they were given, all night. */
 function startCats() {
@@ -104,6 +118,7 @@ function driveCats(dt) {
 }
 
 // ------------------------------------------------------------ camera
+const lastView = new T.Vector3();
 const goal = { on: false, pos: new T.Vector3(), at: new T.Vector3() };
 /** @private */
 function flyTo(x, z, dist, high = 0.55, side = 0.15) {
@@ -477,7 +492,11 @@ function listen() {
 }
 
 const act = {
-  speed(v) { ui.speed = +v; drawSpeed(); },
+  speed(v) {
+    ui.skip = v === 'skip' && !state.night;
+    if (v !== 'skip') ui.speed = +v;
+    drawSpeed();
+  },
   tab(v) { ui.tab = v; drawPanel(); $('page').scrollTop = 0; },
   tool(v) {
     if (v === ui.tool && v === 'views') return setTool('look');
@@ -610,10 +629,19 @@ const act = {
     const p = v.trail ? v.trail.line[Math.max(0, v.trail.line.length - 10)] : [PLAZA.x - 34, PLAZA.z + 6];
     lookAt(p[0], p[1], v.trail ? 210 : 150);
   },
+  agenda() { setTool('look'); document.body.classList.add('panel'); act.tab('events'); },
   calm() { state.calm = !state.calm; state.trouble = null; save(); drawPanel(); },
   settle(v) {
     if (['fix', 'plough'].includes(v) && state.cash < state.trouble.price) return toast('You can’t afford that tonight.');
     state.trouble.choice = v; save(); drawReport();
+  },
+  plan(v) { const day = state.season.day + 1; setPlan(bookedOn(day), day, v); save(); drawReport(); },
+  answer(v) { toast(answer(+v)); save(); drawBanner(); },
+  hire() {
+    const runs = wornTomorrow(), price = hirePrice(runs);
+    state.cash -= price;
+    for (const t of runs) t.smooth = true;
+    save(); drawTop(); drawReport(); toast('The runs will be smooth by morning.');
   },
   perk(v) { ui.perk = v; drawReport(); },
   skipGuide() { state.guide = null; save(); drawGuide(); },
@@ -657,6 +685,7 @@ function resume(day) {
   const v = state.event;
   state.hour = day.hour;
   if (v) v.sent = clamp(Math.ceil((day.hour - v.e.from) / (v.e.to - v.e.from - 0.6) * v.field), 0, v.field);
+  if (v?.b.calls?.[v.leg]?.at > day.hour) v.b.calls.length = v.leg;
   for (let i = 0; i < 2000; i++) { if (i < 1200) crowd.due += day.here / 1200; stepCrowd(0.09, priceMood()); }
   Object.assign(state, { arrived: day.arrived, nightGuests: day.nightGuests, sold: day.sold, today: { ...state.today, ...day.today } });
 }

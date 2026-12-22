@@ -234,7 +234,7 @@ export function eventModel(v, plaza) {
   g.userData.fans = fans;
   return g;
 }
-// The flame that stays in the village after the Winter Games.
+// The flame that stays in the village after the Mountain Games.
 export function flameModel(p) {
   const g = new T.Group(), body = new T.Mesh(T.mergeGeometries([box(7, 1, 7, STONE, 0, 0, 0), box(1.4, 14, 1.4, '#c9d2d6', 0, 0, 0), part(new T.CylinderGeometry(3.4, 1.2, 3, 12), '#c9d2d6', 0, 15, 0)]), solid), fire = new T.Mesh(new T.ConeGeometry(2.6, 7, 9), new T.MeshBasicMaterial({ color: '#ff9a3d', toneMapped: false }));
   fire.position.y = 19.5; body.castShadow = true; g.scale.setScalar(1.4);

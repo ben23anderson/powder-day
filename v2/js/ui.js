@@ -7,7 +7,7 @@ import { GROUPS, spec, specOf, LIFTS, BUILDINGS, LEVELS, STAGES } from './data.j
 import { LENSES, conditionName, FOOD_REACH } from './lenses.js';
 import { liftPrice, lightPrice } from './edit.js';
 import { CAT, catCount, catWork, groomPlan, groomedShare, nightOn, patrol, patrolShare, patrolled, parkCover } from './ops.js';
-import { eventsPage, starsHtml, seasonHtml, eventResult, tomorrowHtml } from './season-ui.js';
+import { nextLine, eventsPage, starsHtml, seasonHtml, eventResult, tomorrowHtml } from './season-ui.js';
 import { stars, held, SEASON } from './events.js';
 import { FEATS, sizeText, featPrice, featText, featUpkeep, sideView, signOf } from './park.js';
 
@@ -27,6 +27,7 @@ const earned = () => Object.keys(NAMES).reduce((s, k) => s + (COSTS.includes(k) 
 export function drawTop() {
   $('stageName').textContent = STAGES[state.stage].name;
   $('hour').textContent = clockText(state.hour);
+  $('next').innerHTML = nextLine();
   $('date').textContent = `${state.date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}, ${SKY[state.weather].toLowerCase()}`;
   const mood = Math.round(averageMood());
   $('figures').innerHTML = [['Cash', money(state.cash)], ['Today', (earned() >= 0 ? '+' : '') + money(earned()), 1], ['On the hill', onHill().toLocaleString('en-US')], ['Guest mood', mood + '%'], ['Rating', `${stars()} ★`, 1], ['Groomed', Math.round(groomedShare() * 100) + '%', 1], ['Patrolled', Math.round(patrolShare() * 100) + '%', 1]]
@@ -34,7 +35,7 @@ export function drawTop() {
 }
 
 export function drawSpeed() {
-  $('speed').innerHTML = [[0, 'Ⅱ', 'Pause'], [1, '1×', 'Normal'], [3, '3×', 'Fast'], [8, '8×', 'Fastest']].map(([v, t, n]) => `<button data-do="speed" data-v="${v}" aria-label="${n}" class="${ui.speed === v ? 'on' : ''}">${t}</button>`).join('');
+  $('speed').innerHTML = [[0, 'Ⅱ', 'Pause'], [1, '1×', 'Normal'], [3, '3×', 'Fast'], [8, '8×', 'Fastest'], ['skip', '⏭', 'Skip to evening']].map(([v, t, n]) => `<button data-do="speed" data-v="${v}" aria-label="${n}" class="${(ui.skip ? 'skip' : ui.speed) === v ? 'on' : ''}">${t}</button>`).join('');
 }
 
 export const lineText = (l) => { const w = lineWait(l) * DAY_SPEED * 60; return !l.open ? 'closed' : held(l) ? 'stopped for now' : w < 1 ? 'no line' : `${Math.round(w)} min line`; };
@@ -139,10 +140,13 @@ export function drawDock() {
 export function drawTray(tip) {
   if (document.activeElement?.id === 'rename') return;   // don't redraw under someone's typing
   const t = $('tray'), html = ui.tool === 'park' ? parkHtml() : ui.tool === 'trees' ? treesHtml() : ui.tool === 'views' ? viewsHtml() : ui.tool !== 'look' ? buildHtml(tip) : ui.pick ? pickHtml(ui.pick) : '';
-  const row = t.querySelector('.kinds'), was = row ? row.scrollLeft : 0;
+  const row = t.querySelector('.kinds'), was = row ? row.scrollLeft : 0, drop = row ? row.scrollTop : 0;
   t.hidden = !html;
   t.innerHTML = html;
-  if (t.querySelector('.kinds')) t.querySelector('.kinds').scrollLeft = was;
+  const list = t.querySelector('.kinds'), on = list?.querySelector('.on');
+  if (list) { list.scrollLeft = was; list.scrollTop = drop; }
+  // Bring the chosen one into view when it isn't.
+  if (on && ui.shown !== `${ui.tool}${ui.group}${ui.kind}`) { ui.shown = `${ui.tool}${ui.group}${ui.kind}`; on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   if (ui.tool === 'park') drawParkFigures();
 }
 

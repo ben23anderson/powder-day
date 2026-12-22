@@ -2,9 +2,12 @@
 
 A cozy ski-area builder you play in the browser. Lay out lifts and trails, watch skiers find their way down, and grow a small hill into a resort.
 
-**Play:** https://ben23anderson.github.io/powder-day/
+| Version | Play | What it is |
+| --- | --- | --- |
+| V1 | https://ben23anderson.github.io/powder-day/v1/ | The finished 2D game. The main link opens this one. |
+| V2 | https://ben23anderson.github.io/powder-day/v2/ | A playable 3D mockup of where the game could go next. |
 
-## What's in it
+## What's in V1
 
 - Lifts (carpets to trams, gondolas with pivot mid-stations), trails rated by steepness, catwalks and double blacks
 - Skiers with levels, moods and stories, who try harder runs and sometimes bail
@@ -15,11 +18,15 @@ A cozy ski-area builder you play in the browser. Lay out lifts and trails, watch
 
 ## Run it locally
 
-Open `index.html` in a browser. There's no build step and nothing to install.
+V1: open `v1/index.html` in a browser.
 
-Saves live in your browser's local storage. Use **Export** in the Resorts menu to move a resort between browsers.
+V2 uses JavaScript modules, so it needs a small web server: run `python3 -m http.server` in this folder and open http://localhost:8000/v2/. Neither version has a build step.
 
-## Layout
+V1 saves live in your browser's local storage. Use **Export** in the Resorts menu to move a resort between browsers.
+
+## V1 layout
+
+All paths are inside `v1/`.
 
 | File | What it does |
 | --- | --- |
@@ -34,3 +41,21 @@ Saves live in your browser's local storage. Use **Export** in the Resorts menu t
 | `js/areas.js`, `js/base.js` | Area close-ups, parking and paths |
 | `js/park.js` | Terrain park features |
 | `js/render.js`, `js/views.js`, `js/ui.js` | Drawing, map views and the interface |
+
+## V2 mockup
+
+The story: you inherit a one-chair hill and grow it into a place people fly to. What pulls you forward is the living mountain, with every skier riding a real chair and skiing a real run.
+
+It is a prototype. It doesn't save, it has one mountain, and the prices are a first pass.
+
+| File in `v2/` | What it does |
+| --- | --- |
+| `js/terrain.js` | The height map: noise, rain erosion, and the grading for pads and trails |
+| `js/scene.js` | Renderer, sky, light, snow surface and forest |
+| `js/models.js` | Buildings, lifts, skiers, cars and snowcats |
+| `js/data.js` | Lift and building types, stages, and the three starting resorts |
+| `js/resort.js` | What is built, and how lifts and trails connect |
+| `js/skiers.js` | Skiers: lines, chairs, runs, food and mood |
+| `js/economy.js` | Demand, daily profit and loss, reputation and goals |
+| `js/ui.js`, `js/main.js` | Panels, build tools, camera and the frame loop |
+| `vendor/three.js` | [Three.js](https://threejs.org) 0.188, minified, with its map controls (MIT) |

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Powder Day V2 mockup</title>
+<meta name="claude:search" content="Playable 3D mockup of a ski resort building and management game, in the spirit of Ski-E-O and other tycoon sims. Fly over a snowy mountain, build lifts, grade trails into the hill, place buildings, set the ticket price and watch skiers ride and carve. White panels over a full-screen alpine scene.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="intro">
+<main id="stage"><canvas id="view" aria-label="3D view of the mountain"></canvas><div id="labels"></div></main>
+
+<section id="intro">
+  <h1>Powder Day</h1>
+  <p>Thirty years ago somebody hung one chairlift on this mountain. It’s yours now. Grow it into a place people fly to.</p>
+  <div class="starts" id="starts"></div>
+  <p id="loading" role="status">Shaping the mountain…</p>
+</section>
+
+<header id="top">
+  <div class="who"><strong>Granite Ridge</strong><span id="stageName"></span></div>
+  <dl id="figures"></dl>
+  <div class="clock"><b id="hour"></b><span id="date"></span></div>
+  <div class="speed" id="speed" role="group" aria-label="Game speed"></div>
+  <button id="panelBtn" class="plain">Resort</button>
+</header>
+
+<aside id="panel">
+  <nav id="tabs" role="tablist"></nav>
+  <div id="page"></div>
+</aside>
+
+<div id="tray" hidden></div>
+<nav id="dock" aria-label="Build tools"></nav>
+<div id="follow" hidden></div>
+<section id="report" hidden></section>
+<div id="toast" role="status"></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

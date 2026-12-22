@@ -32,10 +32,22 @@ const GRANITE = { kind: null, seed: 0, si: 0, sj: 0, peaks: [], line: 390, wood:
 const PEAK_NAMES = ['Mount Alder', 'Cinder Peak', 'Mount Hale', 'Sentinel Peak', 'Kestrel Peak', 'Lantern Peak', 'Mount Orrin', 'Wolverine Peak', 'Frost Horn', 'Cathedral Peak', 'Mount Tamsin', 'Hollow Horn', 'Badger Peak', 'Mount Ferro', 'Raven Peak', 'Bell Mountain'];
 export const KINDS = { peak: 'One big peak', twins: 'Twin peaks', bowl: 'Open bowl', ridge: 'Long ridge' };
 
-// `d` is what a save keeps: { kind, seed, height, steep, trees }, or nothing for Granite Ridge.
+// How steep the mountain is on each tenth of the way from the summit ridge to the valley. The shapes follow real
+// ski mountains: Stowe is steep on top, Vail has a bench, bowls open below a headwall, and Sun Valley starts round.
+const FALL = {
+  peak: [27, 28, 28, 27, 25, 23, 20, 16, 12, 9],
+  twins: [24, 28, 29, 27, 14, 23, 25, 18, 13, 9],
+  bowl: [32, 35, 27, 21, 23, 24, 21, 16, 12, 9],
+  ridge: [14, 22, 28, 30, 29, 26, 22, 17, 12, 9]
+};
+const CREST = -1000, FOOT = 880;     // where the descent starts and ends, north to south
+
+// `d` is what a save keeps: { form, kind, seed, height, steep, trees }, or nothing for Granite Ridge.
+// Mountains saved before `form` 2 still grow the old way, so nobody's resort moves.
 export function setLand(d) {
   Object.assign(land, GRANITE, { height: 0, steep: 0, trees: 0 }, d);
   if (!d) return;
+  if (d.form === 2) return layOut(d);
   const rnd = rng(d.seed), wide = lerp(1.25, 0.82, d.steep), tall = lerp(0.62, 1.3, d.height), flip = rnd() < 0.5 ? -1 : 1, some = (a, b) => a + rnd() * (b - a);
   // Each peak is x, z, its spread either way, and how far it stands above the slope.
   const at = {
@@ -50,6 +62,27 @@ export function setLand(d) {
   land.peaks.push([x, z, lerp(260, 170, d.steep), lerp(280, 180, d.steep), h * lerp(0.12, 0.5, d.steep)]);
   land.si = Math.floor(rnd() * 9000) + 500; land.sj = Math.floor(rnd() * 9000) + 500;
   land.line = lerp(300, 520, d.height); land.wood = (d.trees - 0.5) * 0.36;
+  land.peakName = PEAK_NAMES[Math.floor(rnd() * PEAK_NAMES.length)];
+}
+
+/** @private Plan a mountain: the fall from ridge to valley, and how high the ridge stands along its length. */
+function layOut({ kind, seed, height, steep, trees }) {
+  const rnd = rng(seed), some = (a, b) => a + rnd() * (b - a), flip = rnd() < 0.5 ? -1 : 1;
+  const grades = FALL[kind].map((g, i) => g * Math.max(0.6, 1 + (steep - 0.35) * (0.75 - i * 0.17)) * some(0.94, 1.06)), sum = grades.reduce((a, b) => a + b, 0);
+  let y = 1;
+  land.fall = [1, ...grades.map((g) => (y -= g / sum))];
+  land.tall = lerp(430, 710, height) * some(0.96, 1.04) * (kind === 'ridge' ? 0.92 : 1);      // a ridge is high all the way along
+  land.spurs = lerp(95, 215, steep) * (kind === 'ridge' ? 0.8 : 1);
+  // High points on the ridge: how far along, how wide, and how much of the height is theirs.
+  land.tops = {
+    peak: () => [[some(-220, 220), 720, 0.38]],
+    twins: () => [[some(-620, -460), 380, 0.27], [some(440, 620), 380, 0.22]],
+    bowl: () => [[some(-820, -700), 420, 0.24], [some(680, 820), 420, 0.2]],
+    ridge: () => [[some(-900, -650), 380, 0.13], [some(-200, 100), 420, 0.17], [some(600, 850), 380, 0.13]]
+  }[kind]().map(([x, w, k]) => [x * flip, w, k]);
+  land.low = 1 - Math.max(...land.tops.map((t) => t[2]));
+  land.si = Math.floor(rnd() * 9000) + 500; land.sj = Math.floor(rnd() * 9000) + 500;
+  land.line = land.tall * lerp(0.72, 0.8, height); land.wood = (trees - 0.5) * 0.36;
   land.peakName = PEAK_NAMES[Math.floor(rnd() * PEAK_NAMES.length)];
 }
 
@@ -84,7 +117,7 @@ function ridged(x, y) {
 
 // The mountain before erosion. North is -z, so the summit is at the back and the valley in front.
 export function shape(x, z) {
-  if (land.kind) return grown(x, z);
+  if (land.kind) return land.form === 2 ? descent(x, z) : grown(x, z);
   const wx = x + (noise(x / 420, z / 420) - 0.5) * 190;
   const wz = z + (noise(x / 420 + 40, z / 420 + 7) - 0.5) * 190;
   const peak = (px, pz, sx, sz, amp) => amp * Math.exp(-(((wx - px) / sx) ** 2) - (((wz - pz) / sz) ** 2));
@@ -104,7 +137,28 @@ function ranges(x, z) {
   return ring * (180 + ridged(x / 1900 + 5, z / 1900 + 3) * 1050);
 }
 
-/** @private A mountain grown from a seed. Broad steps in the slope leave room for middling runs between the flats and the steeps. */
+/** @private A long descent from a ridge at the back, with a few broad spurs running down it. */
+function descent(x, z) {
+  const { fall, tall, tops, low, steep, spurs, kind } = land;
+  const wx = x + (noise(x / 620, z / 620) - 0.5) * 260, wz = z + (noise(x / 560 + 40, z / 560 + 7) - 0.5) * 240;
+  // A bowl's ridge curves back in the middle, so its sides reach forward like arms.
+  const crest = CREST + (kind === 'bowl' ? 260 * smooth(150, 950, Math.abs(wx)) : 0), t = (wz - crest) / (FOOT - crest), f = clamp(t, 0, 0.9999) * 10, i = f | 0;
+  // Between the marks the slope eases from one tenth to the next.
+  const a = fall[Math.max(0, i - 1)], b = fall[i], c = fall[i + 1], d = fall[Math.min(10, i + 2)], u = f - i;
+  let down = b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a)));
+  if (t < 0) down = 1 + t * 1.1;                              // over the back
+  if (t > 1) down = (1 - t) * 0.22;                           // the valley floor still drains south
+  let high = low;
+  for (const [px, w, k] of tops) high += k * Math.exp(-(((wx - px) / w) ** 2));
+  let y = 25 + tall * down * high;
+  const body = smooth(0.95, 0.5, t) * lerp(0.75, 1, smooth(-0.05, 0.25, t));      // spurs fade into the valley
+  y += (noise(wx / 390 + 3, wz / 1500) - 0.5) * spurs * body;
+  y += (noise(wx / 175 + 9, wz / 420) - 0.5) * lerp(12, 48, steep) * body;
+  y += noise(x / 230, z / 230) * 10 + noise(x / 70, z / 70) * lerp(1.5, 4, steep) * body;
+  return y + ranges(x, z);
+}
+
+/** @private How mountains were grown before `form` 2. Broad steps in the slope leave room for middling runs between the flats and the steeps. */
 function grown(x, z) {
   const wx = x + (noise(x / 460, z / 460) - 0.5) * 220, wz = z + (noise(x / 460 + 40, z / 460 + 7) - 0.5) * 220, { steep, height } = land;
   const climb = clamp((820 - z) / 1550, 0, 1.15), rise = Math.pow(climb, lerp(1.05, 1.35, steep)), tall = lerp(0.62, 1.3, height);
@@ -165,6 +219,15 @@ function erode(h, drops) {
   }
 }
 
+/** @private Let ground steeper than it should be slide until it holds, the way loose rock does. */
+function settle(h, most) {
+  const drop = most * CELL;
+  for (let pass = 0; pass < 24; pass++) for (let j = 1; j < N; j++) for (let i = 1; i < N; i++) {
+    const k = j * V + i;
+    for (const o of [1, V]) { const d = h[k] - h[k + o], over = Math.abs(d) - drop; if (over > 0) { const m = Math.sign(d) * over * 0.25; h[k] -= m; h[k + o] += m; } }
+  }
+}
+
 setLand();
 
 export function generate() {
@@ -172,6 +235,7 @@ export function generate() {
   for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) wild[j * V + i] = shape(i * CELL - HALF, j * CELL - HALF);
   raw.set(wild);
   erode(raw, 85000);
+  if (land.form === 2) settle(raw, lerp(0.55, 1.05, land.steep));
   for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
     const x = i * CELL - HALF, z = j * CELL - HALF, k = j * V + i;
     const edge = HALF - Math.max(Math.abs(x), Math.abs(z));

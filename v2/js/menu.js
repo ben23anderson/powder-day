@@ -88,7 +88,7 @@ async function preview() {
   if (mine !== turn || ui.menu !== 'new') return;
   ui.last ||= state.slot;
   ui.playing = false; ui.speed = 0; ui.pick = null;
-  if (draft.kind) loadEmpty({ kind: draft.kind, seed: draft.seed, height: draft.height / 9, steep: draft.steep / 9, trees: draft.trees / 9 }, draft.name, draft.free); else loadResort(0);
+  if (draft.kind) loadEmpty({ form: 2, kind: draft.kind, seed: draft.seed, height: draft.height / 9, steep: draft.steep / 9, trees: draft.trees / 9 }, draft.name, draft.free); else loadResort(0);
   view.preview(); state.hour = 11;              // the best light for looking round
   const mix = offers(), low = draft.kind ? suggestBase() : [PLAZA.x, PLAZA.z];
   draft.spot = low;

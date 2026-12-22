@@ -72,7 +72,7 @@ export function suggestBase() {
     if (baseProblem(x, z)) continue;
     // Steeper than about 30% on the first ride up scares off beginners, who are most of the first guests.
     const { rise, rot } = above(x, z), first = Math.max(...[250, 350, 450, 550, 650].map((d) => (heightAt(x - Math.sin(rot) * d, z - Math.cos(rot) * d, terrain.raw) - heightAt(x - Math.sin(rot) * (d - 150), z - Math.cos(rot) * (d - 150), terrain.raw)) / 150));
-    const good = Math.min(320, rise) - 2.5 * unevenness(x, z, 85) - Math.abs(x) * 0.12 + z * 0.06 - Math.max(0, first - 0.3) * 1500;
+    const good = Math.min(320, rise) - 2.5 * unevenness(x, z, 85) - Math.abs(x) * 0.12 + z * 0.14 - Math.max(0, first - 0.3) * 1500;
     if (good > high) { high = good; best = [x, z]; }
   }
   return best;

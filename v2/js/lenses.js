@@ -2,7 +2,7 @@
 import * as T from '../vendor/three.js';
 import { N, CELL, HALF, alongLine, gradeAt, clamp } from './terrain.js';
 import { view, heatOn } from './scene.js';
-import { state } from './resort.js';
+import { state, rate } from './resort.js';
 import { BUILDINGS, specOf } from './data.js';
 import { groomPlan, patrolled } from './ops.js';
 
@@ -75,7 +75,7 @@ export function paintLens(lens) {
   } else if (lens === 'steep') {
     for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
       const g = gradeAt(i * CELL - HALF, j * CELL - HALF);
-      put(j * V + i, ramp[g < 0.395 ? 0 : g < 0.475 ? 1 : g < 0.7 ? 2 : 3], g < 0.06 ? 0 : 190);
+      put(j * V + i, ramp[rate(g)], g < 0.06 ? 0 : 190);
     }
   } else if (lens === 'groom' || lens === 'patrol') {
     const base = state.buildings.filter((b) => b.type === (lens === 'groom' ? 'shed' : 'patrol')), plan = groomPlan();

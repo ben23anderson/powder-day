@@ -161,7 +161,7 @@ export function steepest(line, y) {
   for (let i = 0; i + 10 < line.length; i++) max = Math.max(max, (y[i] - y[i + 10]) / Math.max(20, near(...line[i], ...line[i + 10])));
   return max;
 }
-export const rate = (steep) => (steep < 0.365 ? 0 : steep < 0.485 ? 1 : steep < 0.72 ? 2 : 3);
+export const rate = (steep) => (steep < 0.34 ? 0 : steep < 0.485 ? 1 : steep < 0.72 ? 2 : 3);
 
 /** @private Nearest point on any other run, or null. */
 export function onTrail(x, z, not) {

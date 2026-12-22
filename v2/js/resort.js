@@ -1,47 +1,68 @@
 // The resort itself: what has been built, how it reshapes the mountain, and how lifts and runs connect.
 import * as T from '../vendor/three.js';
-import { terrain, HALF, SIZE, heightAt, gradeAt, gradePad, gradeTrail, curve, shade, clamp, lerp, rng } from './terrain.js';
-import { view, refreshGround, paintSurface, plantForest } from './scene.js';
+import { terrain, setLand, generate, heightAt, gradeAt, gradePad, gradeTrail, curve, shade, clamp, lerp, rng } from './terrain.js';
+import { view, buildRanges, refreshGround, paintSurface, plantForest } from './scene.js';
 import { buildingModel } from './buildings.js';
 import { liftModel, lampPosts, floodlights, flameModel, plazaModel, carMesh } from './models.js';
 import { drawParks } from './park.js';
 import { layPaths, setRacks } from './paths.js';
 import { crowd } from './skiers.js';
 import { newSeason, hosted } from './events.js';
-import { LIFTS, BUILDINGS, PLAZA, ROAD, CHALETS, RESORTS, fullLevel } from './data.js';
+import { layRoads } from './roads.js';
+import { setSite, atBase } from './site.js';
+import { writeSave } from './saves.js';
+import { LIFTS, BUILDINGS, PLAZA, CHALETS, RESORTS, fullLevel } from './data.js';
 
 export const state = { lifts: [], trails: [], buildings: [] };
 const JOIN = 45;                     // metres within which a run meets a lift top or another run
 const REACH = 150;                   // metres skiers will glide from a run's end to a lift
 const near = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 
-// The resort is saved in this browser after every change and every night. A saved day starts again from the morning.
-const KEY = 'powder-day-v2', PLAIN = ['stage', 'cash', 'debt', 'reputation', 'markup', 'tramMarkup', 'dayNo', 'snowmaking', 'base', 'fresh', 'weather', 'tomorrow', 'bestGuests', 'bestProfit', 'style', 'season', 'perks', 'trophies', 'calm', 'trouble', 'lastTrouble', 'guide', 'late'];
-export function save() {
+// What a save holds. It is written after every change, every hour and every night.
+const PLAIN = ['stage', 'cash', 'debt', 'reputation', 'markup', 'tramMarkup', 'dayNo', 'snowmaking', 'base', 'fresh', 'weather', 'tomorrow', 'bestGuests', 'bestProfit', 'style', 'season', 'perks', 'trophies', 'calm', 'trouble', 'lastTrouble', 'guide', 'late', 'name', 'land', 'site', 'free', 'waiting'];
+export function pack() {
   const bare = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
   // Part of a day is kept too, so leaving at lunch or at closing loses nothing.
   const day = { hour: state.hour, arrived: state.arrived, nightGuests: state.nightGuests, today: state.today, sold: state.sold, closed: state.night, up: !!state.stageUp, here: crowd.list.length, last: state.last && { ...state.last, notes: [] } };
-  const data = { ...bare(state, PLAIN), day, date: state.date.toISOString(), trees: [...state.trees].map((v, i) => (v ? [i, v] : 0)).filter(Boolean),
+  return { ...bare(state, PLAIN), day, date: state.date.toISOString(), trees: [...state.trees].map((v, i) => (v ? [i, v] : 0)).filter(Boolean),
     lifts: state.lifts.map((l) => bare(l, ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open', 'wear', 'hold', 'slowed', 'event'])), trails: state.trails.map((t) => bare(t, ['name', 'width', 'groom', 'smooth', 'lit', 'open', 'pts', 'passes', 'feats'])), buildings: state.buildings.map((b) => bare(b, ['type', 'x', 'z', 'rot', 'id', 'nopath', 'cats', 'level', 'style'])), kept: state.kept, gone: state.gone, paths: state.paths.map((p) => ({ line: p.line.map((q) => q.map(Math.round)) })) };
-  try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* private browsing: play on without saving */ }
 }
-export function saved() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }
-export function loadSaved() {
-  const d = saved(), trees = new Uint8Array(200 * 200);
+// Only a resort that is being played has a slot, so the one behind the menu is never written.
+export function save() {
+  if (state.free) state.cash = 1e9;      // free build never runs dry
+  return !state.slot || writeSave(state.slot, pack());
+}
+
+/** @private Settings that every resort starts from, so nothing is left over from the last one. */
+const FRESH = () => ({ kept: [], gone: [], paths: [], markup: 1, tramMarkup: 1, style: 'alpine', season: newSeason(), perks: [], trophies: [], calm: false, trouble: null, lastTrouble: 0, last: null, late: 1, event: null, guide: null, stageUp: null,
+  hour: 8.5, night: false, dayNo: 1, snowmaking: false, fresh: 3, weather: 'clear', tomorrow: 'snow', bestGuests: 0, bestProfit: 0, trees: new Uint8Array(200 * 200), lifts: [], trails: [], buildings: [], name: 'Granite Ridge', land: null, site: null, free: false, waiting: false });
+
+/** @private Raise the mountain a resort stands on, unless it is already there. */
+function raise() {
+  const key = JSON.stringify(state.land || 0);
+  if (key !== view.landKey) { setLand(state.land); generate(); buildRanges(); view.landKey = key; }
+  setSite(state.site);
+}
+
+export function loadSaved(d) {
+  const trees = new Uint8Array(200 * 200);
   for (const [i, v] of d.trees) trees[i] = v;
-  Object.assign(state, { kept: [], gone: [], paths: [], markup: 1, tramMarkup: 1, style: 'alpine', season: newSeason(), perks: [], trophies: [], calm: false, trouble: null, lastTrouble: 0, guide: null, late: 1, event: null, last: d.day?.last || null }, d, { date: new Date(d.date), trees, hour: 8.5, night: false });
+  Object.assign(state, FRESH(), { last: d.day?.last || null }, d, { date: new Date(d.date), trees, hour: 8.5, night: false });
   for (const t of state.trails) t.smooth ??= t.groom;
   for (const b of state.buildings) b.level ||= fullLevel(b.type);
-  rebuild();
+  raise(); rebuild();
+}
+
+// An empty mountain, waiting for its first lodge.
+export function loadEmpty(land, name, free) {
+  Object.assign(state, FRESH(), { slot: null, stage: free ? 3 : 0, cash: free ? 1e9 : 215000, debt: 0, reputation: 55, date: new Date('2026-12-19T12:00'), base: 28, land, name, free });
+  raise(); rebuild();
 }
 
 export function loadResort(n) {
   const r = RESORTS[n];
-  Object.assign(state, {
-    stage: r.stage, cash: r.cash, debt: r.debt, reputation: r.reputation, markup: 1, tramMarkup: 1, style: 'alpine', season: newSeason([1, 4, 10][n]), perks: [], trophies: [], calm: false, trouble: null, lastTrouble: 0, last: null, late: 1, event: null, guide: n ? null : { step: 0, trails: r.trails.length }, date: new Date(r.date + 'T12:00'),
-    hour: 8.5, night: false, dayNo: 1, snowmaking: false, base: 28 + n * 8, fresh: 3, weather: 'clear', tomorrow: 'snow',
-    bestGuests: 0, bestProfit: 0, kept: [], gone: [], paths: [], trees: new Uint8Array(200 * 200), lifts: [], trails: [], buildings: []
-  });
+  Object.assign(state, FRESH(), { slot: null, stage: r.stage, cash: r.cash, debt: r.debt, reputation: r.reputation, season: newSeason([1, 4, 10][n]), guide: n ? null : { step: 0, trails: r.trails.length }, date: new Date(r.date + 'T12:00'), base: 28 + n * 8 });
+  raise();
   for (const l of r.lifts) state.lifts.push({ ...l, open: true });
   for (const t of r.trails) state.trails.push({ groom: true, ...t, pts: t.pts.map((p) => p.slice()), open: true });
   for (const t of state.trails) t.smooth = t.groom;
@@ -52,7 +73,8 @@ export function loadResort(n) {
 // Start from the untouched mountain and cut in everything that has been built, oldest first.
 export function rebuild() {
   terrain.h.set(terrain.raw);
-  gradePad(PLAZA);
+  const open = !state.land || state.site;       // an empty mountain has no village yet
+  if (open) gradePad(PLAZA);
   for (const b of state.buildings) { const p = { x: b.x, z: b.z, r: BUILDINGS[b.type].r }; gradePad(p); }
   for (const c of chalets()) gradePad({ x: c[0], z: c[1], r: 9 });
   for (const l of state.lifts) { const r = LIFTS[l.type].surface ? 8 : 16; gradePad({ x: l.x0, z: l.z0, r }); gradePad({ x: l.x1, z: l.z1, r }); }
@@ -67,79 +89,18 @@ export function rebuild() {
   const lots = state.buildings.filter((b) => b.type === 'parking');
   const pads = state.buildings.filter((b) => b.type !== 'parking').map((b) => ({ x: b.x, z: b.z, r: BUILDINGS[b.type].r + 8 }));
   const homes = chalets().map((c) => ({ x: c[0], z: c[1], r: 13 }));
-  const roads = layRoads(lots);
+  const roads = state.roads = open ? layRoads(lots, chalets()) : [];
   layPaths(chalets()); setRacks();
-  paintSurface(state.trails, [PLAZA, ...pads, ...homes, ...lots.map((b) => ({ x: b.x, z: b.z, r: 48, square: true, rot: b.rot }))], roads, state.paths);
+  paintSurface(state.trails, [...(open ? [PLAZA] : []), ...pads, ...homes, ...lots.map((b) => ({ x: b.x, z: b.z, r: 48, square: true, rot: b.rot }))], roads, state.paths);
   view.keepClear = underLift;
   plantForest(state.trees);
   showModels();
   view.shadowAge = 99;
 }
 
-const LANE = 10, W = SIZE / LANE;     // road planning grid, metres per square
-/** @private Join each lot to the road by the easiest way round. Lots share a road wherever they can,
-    and roads never cross a building, a lot or the village square. */
-function layRoads(lots) {
-  const cost = new Float32Array(W * W), spot = (i) => [(i % W + 0.5) * LANE - HALF, ((i / W | 0) + 0.5) * LANE - HALF];
-  const cell = (x, z) => clamp((z + HALF) / LANE | 0, 0, W - 1) * W + clamp((x + HALF) / LANE | 0, 0, W - 1);
-  const round = (x, z, r, c) => { for (let q = -r; q <= r; q += 5) for (let p = -r; p <= r; p += 5) if (p * p + q * q <= r * r) { const k = cell(x + p, z + q); cost[k] = Math.max(cost[k], c); } };
-  const tall = new Float32Array(W * W);
-  for (let i = 0; i < cost.length; i++) { cost[i] = 1; tall[i] = heightAt(...spot(i)); }
-  const climb = (a, b, l) => { const s = (tall[b] - tall[a]) / l; return 1 + 70 * s * s; };   // going up a slope costs more than going across it
-  for (const t of state.trails) for (const p of t.line) round(p[0], p[1], t.width / 2 + 4, 12);
-  for (const b of state.buildings) if (b.type !== 'parking') round(b.x, b.z, BUILDINGS[b.type].r + 4, Infinity);
-  for (const c of chalets()) round(c[0], c[1], 14, Infinity);
-  round(PLAZA.x, PLAZA.z, 70, Infinity);
-  const from = (b, ox, oz) => [b.x + ox * Math.cos(b.rot) + oz * Math.sin(b.rot), b.z - ox * Math.sin(b.rot) + oz * Math.cos(b.rot)];
-  for (const b of lots) for (let ox = -54; ox <= 54; ox += 5) for (let oz = -38; oz <= 38; oz += 5) cost[cell(...from(b, ox, oz))] = Infinity;
-  const main = curve(ROAD), network = main.map((p) => cell(...p)), roads = [{ line: main, width: 11 }];
-  for (const b of lots) {
-    const gates = [-46, 46].map((oz) => cell(...from(b, 0, oz))), best = new Float32Array(W * W).fill(Infinity), back = new Int32Array(W * W).fill(-1), heap = [];
-    const push = (k, c) => { let i = heap.push([c, k]) - 1; while (i && heap[(i - 1) >> 1][0] > heap[i][0]) { const p = (i - 1) >> 1; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
-    const pop = () => { const top = heap[0], end = heap.pop(); if (heap.length) { heap[0] = end; for (let i = 0; ;) { let m = i; for (const c of [2 * i + 1, 2 * i + 2]) if (c < heap.length && heap[c][0] < heap[m][0]) m = c; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
-    for (const k of network) { best[k] = 0; push(k, 0); }
-    let end = -1;
-    while (heap.length && end < 0) {
-      const [c, k] = pop();
-      if (gates.includes(k)) end = k;
-      if (c > best[k]) continue;
-      const x = k % W, z = k / W | 0;
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-        if (x + dx < 0 || z + dz < 0 || x + dx >= W || z + dz >= W) continue;
-        const n = (z + dz) * W + x + dx, l = dx && dz ? 1.414 : 1, to = c + cost[n] * l * climb(k, n, l * LANE);
-        if (to < best[n]) { best[n] = to; back[n] = k; push(n, to); }
-      }
-    }
-    if (end < 0) continue;               // walled in, so it stays a walk-in lot
-    const path = [];
-    for (let k = end; k >= 0; k = back[k]) path.push(k);
-    const side = end === gates[0] ? -1 : 1, bends = [];
-    // Pull the route tight: from each bend, head straight for the farthest point with a clear run to it.
-    for (let i = 0; i < path.length;) {
-      bends.push(spot(path[i]));
-      let next = i + 1;
-      for (let j = i + 2; j < path.length; j++) {
-        const [ax, az] = spot(path[i]), [cx, cz] = spot(path[j]), n = Math.ceil(near(ax, az, cx, cz) / 4);
-        let sum = 0, clear = true;
-        for (let q = 1, was = path[i]; q <= n && clear; q++) { const k = cell(lerp(ax, cx, q / n), lerp(az, cz, q / n)); clear = cost[k] < 8; if (k !== was) sum += cost[k] * near(...spot(was), ...spot(k)) / LANE * climb(was, k, near(...spot(was), ...spot(k))); was = k; }
-        if (clear && sum <= Math.abs(best[path[i]] - best[path[j]]) * 1.12) next = j;
-      }
-      i = next;
-    }
-    // Later lots may join anywhere along the road as built. Ground beside a road costs more, so
-    // they join it instead of running a second road next to it.
-    for (let i = 0; i < bends.length - 1; i++) for (let q = 0; q <= 1; q += 0.02) network.push(cell(lerp(bends[i][0], bends[i + 1][0], q), lerp(bends[i][1], bends[i + 1][1], q)));
-    for (const k of network) { const [x, z] = spot(k); for (let q = -30; q <= 30; q += 10) for (let r = -30; r <= 30; r += 10) { const n = cell(x + q, z + r); if (cost[n] < 4) cost[n] = 4; } }
-    for (const k of network) if (cost[k] < 8) cost[k] = 1;
-    roads.push({ line: [from(b, 0, side * 28), ...bends], width: 9 });
-  }
-  state.roads = roads;
-  return roads;
-}
-
 /** @private Homes built so far, leaving out any whose spot you have built on. */
 function chalets() {
-  return CHALETS.slice(0, state.stage * 4).filter(([x, z]) => !state.buildings.some((b) => near(b.x, b.z, x, z) < BUILDINGS[b.type].r + 9));
+  return CHALETS.slice(0, state.stage * 4).map(([x, z, rot]) => [...atBase(x - 10, z - 672), rot + PLAZA.rot]).filter(([x, z]) => gradeAt(x, z, terrain.raw) < 0.4 && !state.buildings.some((b) => near(b.x, b.z, x, z) < BUILDINGS[b.type].r + 9));
 }
 
 /** @private Trees are cut back beneath each lift line. */
@@ -200,7 +161,7 @@ export function steepest(line, y) {
   for (let i = 0; i + 10 < line.length; i++) max = Math.max(max, (y[i] - y[i + 10]) / Math.max(20, near(...line[i], ...line[i + 10])));
   return max;
 }
-export const rate = (steep) => (steep < 0.395 ? 0 : steep < 0.475 ? 1 : steep < 0.7 ? 2 : 3);
+export const rate = (steep) => (steep < 0.365 ? 0 : steep < 0.485 ? 1 : steep < 0.72 ? 2 : 3);
 
 /** @private Nearest point on any other run, or null. */
 export function onTrail(x, z, not) {
@@ -253,10 +214,12 @@ function showModels() {
   for (const b of state.buildings) { const m = buildingModel(b.type, b.level, b.style); m.position.set(b.x, b.y, b.z); m.rotation.y = b.rot; m.userData.building = b; b.model = m; g.add(m); }
   for (const l of state.lifts) g.add(liftModel(l));
   for (const [x, z, rot] of chalets()) { const m = buildingModel('chalet'); m.position.set(x, heightAt(x, z), z); m.rotation.y = rot; g.add(m); }
-  if (hosted('games')) g.add(flameModel({ x: PLAZA.x - 38, z: PLAZA.z + 50, y: heightAt(PLAZA.x - 38, PLAZA.z + 50) }));
-  g.add(plazaModel({ x: PLAZA.x, z: PLAZA.z + 20, y: heightAt(PLAZA.x, PLAZA.z + 20) }));
-  const lamps = [];
-  for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2, x = PLAZA.x + Math.cos(a) * 60, z = PLAZA.z + Math.sin(a) * 46; lamps.push({ x, z, y: heightAt(x, z) }); }
+  const lamps = [], put = (m, dx, dz) => { const [x, z] = atBase(dx, dz); m.position.set(x, heightAt(x, z), z); m.rotation.y = PLAZA.rot; g.add(m); };
+  if (!state.land || state.site) {
+    if (hosted('games')) put(flameModel(), -38, 50);
+    put(plazaModel(), 0, 20);
+    for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2, [x, z] = atBase(Math.cos(a) * 60, Math.sin(a) * 46); lamps.push({ x, z, y: heightAt(x, z) }); }
+  }
   g.add(lampPosts(lamps));
   for (const t of state.trails) if (t.lit) g.add(floodlights(t));
   // Parking bays: four rows a lot. The day fills them up.

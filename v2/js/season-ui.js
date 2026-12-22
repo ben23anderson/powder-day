@@ -1,5 +1,5 @@
 // Screens for the season: calendar and events, stars and trophies, tomorrow's decision, the winter recap and the first steps.
-import { state } from './resort.js';
+import { state, openTrails } from './resort.js';
 import { $, ui, money } from './ui.js';
 import { wishes, liftsTo, SEASON, EVENTS, PERKS, freeDays, bookedOn, ready, live, medal, purseOf, planChoices, planFor, kindOn, openCall, perkChoices, stars, starParts, troubleText } from './events.js';
 import { STAGES } from './data.js';
@@ -98,15 +98,22 @@ export function drawBanner() {
 }
 
 // ------------------------------------------------------------ first steps
-const STEPS = [
+const FIRST = [
   { title: 'Look around', text: matchMedia('(pointer:coarse)').matches ? 'Drag to move. Pinch to zoom, twist two fingers to turn, and slide two fingers up or down to tilt.' : 'Drag to move and scroll to zoom. Drag with the right button to turn. W, A, S, D, Q and E work too.', done: () => ui.moved > 2 },
   { title: 'Cut a new trail', text: 'Tap Trail, then the top of Old Timer. Tap your way down to the bottom and press Cut it.', tool: 'trail', done: (g) => state.trails.length > g.trails },
   { title: 'Get it groomed', text: 'Tap Build, then Crews, and place a snowcat shed near your runs. Then buy it a snowcat.', tool: 'building', done: () => state.buildings.some((b) => b.type === 'shed' && b.cats) },
-  { title: 'Hear your guests', text: 'Open the Guests tab to see what people want most.', tab: 'guests', done: () => ui.tab === 'guests' && (innerWidth > 860 || document.body.classList.contains('panel')) },
-  { title: 'Plan something fun', text: 'Open the Events tab and tap Town ski race to see what it takes to host one.', tab: 'events', done: () => ui.tab === 'events' && !!ui.event && (innerWidth > 860 || document.body.classList.contains('panel')) }
+  { title: 'Hear your guests', text: 'Open the Guests tab to see what people want most.', tab: 'guests', done: () => ui.tab === 'guests' && ((innerWidth > 860 && !document.body.classList.contains('slim')) || document.body.classList.contains('panel')) },
+  { title: 'Plan something fun', text: 'Open the Events tab and tap Town ski race to see what it takes to host one.', tab: 'events', done: () => ui.tab === 'events' && !!ui.event && ((innerWidth > 860 && !document.body.classList.contains('slim')) || document.body.classList.contains('panel')) }
+];
+// On your own mountain there is nothing to ride yet, so the first steps are a lift, two runs and opening the doors.
+const OWN = [
+  { title: 'Build your first lift', text: 'Tap Lift, then the snow by your lodge, then a spot up the slope. A double chair is plenty for now.', tool: 'lift', done: () => state.lifts.length > 0 },
+  { title: 'Cut two ways down', text: 'Tap Trail, then the top of your lift. Tap your way back to the bottom and press Cut it. Then do it again.', tool: 'trail', done: () => openTrails().length > 1 },
+  { title: 'Open for the day', text: 'Press 1× and guests start to arrive.', at: '#speed [data-v="1"]', done: () => !state.waiting },
+  ...FIRST.slice(2)
 ];
 export function drawGuide() {
-  const g = state.guide, el = $('guide');
+  const g = state.guide, el = $('guide'), STEPS = g?.own ? OWN : FIRST;
   if (g && !state.night && g.step < STEPS.length && STEPS[g.step].done(g)) { g.step++; g.fresh = true; if (g.step === STEPS.length) state.guide = null; ui.finished = !state.guide; }
   const now = state.guide, s = now && STEPS[now.step], hide = !s || state.night || document.body.classList.contains('intro') || (innerWidth <= 860 && document.body.classList.contains('panel')) || !['look', s?.tool].includes(ui.tool);
   el.hidden = hide;
@@ -114,6 +121,6 @@ export function drawGuide() {
   if (hide) return;
   const html = `<div><small>First steps, ${now.step + 1} of ${STEPS.length}</small><b>${s.title}</b><p>${s.text}</p></div><button data-do="skipGuide">Skip</button>`;
   if (el.innerHTML !== html) el.innerHTML = html;
-  const mark = s.tool ? `#dock [data-v="${s.tool}"]` : s.tab ? (innerWidth <= 860 ? '#panelBtn' : `#tabs [data-v="${s.tab}"]`) : '';
+  const mark = s.at || (s.tool ? `#dock [data-v="${s.tool}"]` : s.tab ? (innerWidth <= 860 ? '#panelBtn' : document.body.classList.contains('slim') ? '#fold' : `#tabs [data-v="${s.tab}"]`) : '');
   if (mark && ui.tool === 'look') document.querySelector(mark)?.classList.add('hint');
 }

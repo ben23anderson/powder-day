@@ -1,7 +1,7 @@
 // The picture: renderer, sky, sun, the snow surface, the forest and falling snow.
 import * as T from '../vendor/three.js';
 import { cameraControls } from './camera.js';
-import { terrain, SIZE, N, CELL, HALF, FAR_CELL, heightAt, gradeAt, shape, noise, rng, clamp, lerp, smooth } from './terrain.js';
+import { terrain, land, SIZE, N, CELL, HALF, FAR_CELL, heightAt, gradeAt, shape, noise, rng, clamp, lerp, smooth } from './terrain.js';
 
 const V = N + 1;
 const MAP = 1200;                    // surface texture, 2 m per pixel
@@ -226,8 +226,13 @@ export function buildGround() {
   view.ground.receiveShadow = view.ground.castShadow = true;
   view.ground.frustumCulled = false;
   view.scene.add(view.ground);
+  view.far = new T.Mesh(new T.BufferGeometry(), snowMaterial(null));
+  view.scene.add(view.far);
+}
 
-  // Far ranges, with a square hole where the playable ground sits.
+// The far ranges, with a square hole where the playable ground sits. A new mountain needs a new backdrop and forest.
+export function buildRanges() {
+  woods = null; view.could = null;
   const K = 140, W = K + 1, p = [], aux = [], idx = [];
   for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) {
     const x = (i - K / 2) * FAR_CELL, z = (j - K / 2) * FAR_CELL, y = shape(x, z);
@@ -239,12 +244,12 @@ export function buildGround() {
   f.setAttribute('position', new T.Float32BufferAttribute(p, 3));
   f.setAttribute('aux', new T.Float32BufferAttribute(aux, 2));
   f.setIndex(idx); f.computeVertexNormals();
-  view.scene.add(new T.Mesh(f, snowMaterial(null)));
+  view.far.geometry.dispose(); view.far.geometry = f;
 }
 
 // How wooded a spot is, 0 to 1: thick on lower slopes, thinning to nothing at the tree line.
-const thick = (x, z) => smooth(0.3, 0.52, noise(x / 170 + 3, z / 170 - 8) * 0.65 + noise(x / 60, z / 60) * 0.35);
-const treeLine = (x, z) => 390 + (noise(x / 240, z / 240) - 0.5) * 130;
+const thick = (x, z) => smooth(0.3 - land.wood, 0.52 - land.wood, noise(x / 170 + 3, z / 170 - 8) * 0.65 + noise(x / 60, z / 60) * 0.35);
+const treeLine = (x, z) => land.line + (noise(x / 240, z / 240) - 0.5) * 130;
 export function forestAt(x, z, y, grade, wood = thick(x, z), line = treeLine(x, z)) {
   return clamp(wood * smooth(line, line - 90, y) * smooth(1.15, 0.75, grade) * (0.35 + 0.65 * smooth(4, 45, y)), 0, 1);
 }
@@ -390,4 +395,13 @@ export function pickGround(cx, cy) {
     was = t;
   }
   return null;
+}
+
+// A small picture of what is on screen, for the list of saved resorts.
+export function snapshot() {
+  const { renderer, scene, camera } = view, el = renderer.domElement, c = document.createElement('canvas'), w = 320, h = 180, k = Math.max(w / el.width, h / el.height);
+  c.width = w; c.height = h;
+  renderer.render(scene, camera);
+  c.getContext('2d').drawImage(el, (w - el.width * k) / 2, (h - el.height * k) / 2, el.width * k, el.height * k);
+  return c.toDataURL('image/jpeg', 0.7);
 }

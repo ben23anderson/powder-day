@@ -71,7 +71,7 @@ export const STAGES = [
     goals: [['Reach 85 reputation', (s) => [s.reputation, 85]], ['Pay off the bank', (s) => [s.debt ? 0 : 1, 1]]] }
 ];
 
-export const PLAZA = { x: 10, z: 672, r: 88 };
+export const PLAZA = { x: 10, z: 672, r: 88, rot: 0 };
 export const ROAD = [[-330, 1190], [-318, 1090], [-296, 1015], [-258, 995]];
 
 // Homes that appear along the road as the resort grows. [x, z, rotation]; four more per stage.

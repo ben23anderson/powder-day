@@ -25,12 +25,13 @@ export function clockText(h) { const m = Math.floor((h % 1) * 60); return `${((M
 /** @private What today has made so far, before the evening bills. */
 const earned = () => Object.keys(NAMES).reduce((s, k) => s + (COSTS.includes(k) ? -state.today[k] : state.today[k]), 0);
 export function drawTop() {
+  $('resortName').textContent = state.name;
   $('stageName').textContent = STAGES[state.stage].name;
   $('hour').textContent = clockText(state.hour);
   $('next').innerHTML = nextLine();
   $('date').textContent = `${state.date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}, ${SKY[state.weather].toLowerCase()}`;
   const mood = Math.round(averageMood());
-  $('figures').innerHTML = [['Cash', money(state.cash)], ['Today', (earned() >= 0 ? '+' : '') + money(earned()), 1], ['On the hill', onHill().toLocaleString('en-US')], ['Guest mood', mood + '%'], ['Rating', `${stars()} ★`, 1], ['Groomed', Math.round(groomedShare() * 100) + '%', 1], ['Patrolled', Math.round(patrolShare() * 100) + '%', 1]]
+  $('figures').innerHTML = [['Cash', state.free ? 'Unlimited' : money(state.cash)], ['Today', (earned() >= 0 ? '+' : '') + money(earned()), 1], ['On the hill', onHill().toLocaleString('en-US')], ['Guest mood', mood + '%'], ['Rating', `${stars()} ★`, 1], ['Groomed', Math.round(groomedShare() * 100) + '%', 1], ['Patrolled', Math.round(patrolShare() * 100) + '%', 1]]
     .map(([k, v, extra]) => `<div${extra ? ' class="extra"' : ''}><dt>${k}</dt><dd>${v}</dd></div>`).join('');
 }
 
@@ -83,7 +84,7 @@ const PAGES = {
   },
   progress() {
     const s = STAGES[state.stage];
-    return `<h2>${s.name}</h2><p>${s.story}</p>
+    return `<h2>${s.name}</h2><p>${state.land && !state.stage ? 'An empty mountain and one warming hut. Every run from here is yours to draw.' : s.story}</p>
     <div class="path">${STAGES.map((q, i) => `<span class="${i < state.stage ? 'past' : i === state.stage ? 'here' : ''}">${q.name}</span>`).join('')}</div>
     ${goals().map((g) => `<div class="goal ${g.done ? 'done' : ''}"><div><span>${g.name}</span><span>${g.done ? 'Done' : `${Math.max(0, Math.round(g.have)).toLocaleString('en-US')} / ${g.need.toLocaleString('en-US')}`}</span></div><div class="bar"><i style="width:${Math.min(100, Math.max(0, g.have / g.need * 100))}%"></i></div></div>`).join('')}
     <div class="rating">${starsHtml()}</div>
@@ -91,7 +92,7 @@ const PAGES = {
     <h3>Capacity</h3><p>Parking for ${parkingCap().toLocaleString('en-US')} guests${rooms() ? ` and ${rooms()} rooms to stay in` : ''}.</p>
     ${seasonHtml()}
     <h3>Controls</h3><button class="wide quiet" data-do="help">Shortcuts and sensitivity</button>
-    <h3>See another chapter</h3><p>This replaces the resort you’re running.</p><div class="pair">${['Opening day', 'Season four', 'Season ten'].map((n, i) => `<button class="wide quiet" data-do="visit" data-v="${i}">${n}</button>`).join('')}</div>`;
+<button class="wide quiet" data-do="menu">Main menu</button>`;
   }
 };
 

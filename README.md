@@ -5,7 +5,7 @@ A cozy ski-area builder you play in the browser. Lay out lifts and trails, watch
 | Version | Play | What it is |
 | --- | --- | --- |
 | V1 | https://ben23anderson.github.io/powder-day/v1/ | The finished 2D game. The main link opens this one. |
-| V2 | https://ben23anderson.github.io/powder-day/v2/ | A playable 3D mockup of where the game could go next. |
+| V2 | https://ben23anderson.github.io/powder-day/v2/ | The 3D game: shape a mountain, drop your first lodge and build a resort. |
 
 ## What's in V1
 
@@ -42,11 +42,11 @@ All paths are inside `v1/`.
 | `js/park.js` | Terrain park features |
 | `js/render.js`, `js/views.js`, `js/ui.js` | Drawing, map views and the interface |
 
-## V2 mockup
+## V2
 
 The story: you inherit a one-chair hill and grow it into a place people fly to. What pulls you forward is the living mountain, with every skier riding a real chair and skiing a real run.
 
-It is a prototype with one mountain. The game saves in your browser every game hour, at closing, and when you leave the page.
+Start on Granite Ridge or shape a new mountain from a seed. Each resort has its own save slot, and the menu can copy, export and import them. The game saves in your browser every game hour, at closing, and when you leave the page.
 
 | File in `v2/` | What it does |
 | --- | --- |
@@ -56,6 +56,8 @@ It is a prototype with one mountain. The game saves in your browser every game h
 | `js/buildings.js` | Building models by type, level and style |
 | `js/models.js` | Lifts, event stands, skiers, cars and snowcats |
 | `js/data.js` | Lift and building types, stages, and the three starting resorts |
+| `js/menu.js`, `js/saves.js` | The main menu, new resorts, and save slots |
+| `js/site.js`, `js/roads.js` | Where the village stands, and the roads to it |
 | `js/resort.js` | What is built, and how lifts and trails connect |
 | `js/edit.js` | Dragging, reshaping, prices, undo and the tree brush |
 | `js/park.js` | Terrain parks: feature shapes, flight, scores and how skiers ride them |

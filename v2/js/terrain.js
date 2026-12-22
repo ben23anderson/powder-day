@@ -24,8 +24,38 @@ export function rng(seed) {
   };
 }
 
+// ------------------------------------------------------------ which mountain this is
+// Without a `kind` this is Granite Ridge, the hand-shaped mountain. Otherwise it is grown from a seed and three
+// sliders from 0 to 1. `line` is the height in metres where trees stop, `wood` shifts how dense they are.
+export const land = {};
+const GRANITE = { kind: null, seed: 0, si: 0, sj: 0, peaks: [], line: 390, wood: 0, peakName: 'Granite Peak' };
+const PEAK_NAMES = ['Mount Alder', 'Cinder Peak', 'Mount Hale', 'Sentinel Peak', 'Kestrel Peak', 'Lantern Peak', 'Mount Orrin', 'Wolverine Peak', 'Frost Horn', 'Cathedral Peak', 'Mount Tamsin', 'Hollow Horn', 'Badger Peak', 'Mount Ferro', 'Raven Peak', 'Bell Mountain'];
+export const KINDS = { peak: 'One big peak', twins: 'Twin peaks', bowl: 'Open bowl', ridge: 'Long ridge' };
+
+// `d` is what a save keeps: { kind, seed, height, steep, trees }, or nothing for Granite Ridge.
+export function setLand(d) {
+  Object.assign(land, GRANITE, { height: 0, steep: 0, trees: 0 }, d);
+  if (!d) return;
+  const rnd = rng(d.seed), wide = lerp(1.25, 0.82, d.steep), tall = lerp(0.62, 1.3, d.height), flip = rnd() < 0.5 ? -1 : 1, some = (a, b) => a + rnd() * (b - a);
+  // Each peak is x, z, its spread either way, and how far it stands above the slope.
+  const at = {
+    peak: () => [[some(-260, 260), some(-800, -700), 640, 700, 270], [some(560, 820), some(-420, -200), 380, 460, 90], [some(-820, -560), some(-460, -240), 380, 460, 100]],
+    twins: () => [[some(-640, -440), some(-800, -640), 430, 640, 270], [some(440, 640), some(-720, -500), 430, 600, 220], [some(-90, 90), some(-980, -860), 360, 300, 90]],
+    bowl: () => [[some(-120, 120), some(-960, -880), 520, 320, 250], [some(-860, -720), some(-520, -380), 400, 620, 215], [some(720, 860), some(-520, -380), 400, 620, 200], [some(-60, 60), some(-420, -340), 380, 330, -70]],
+    ridge: () => [[some(-820, -660), some(-760, -640), 450, 640, 190], [some(-300, -160), some(-840, -720), 430, 640, 235], [some(180, 320), some(-800, -680), 430, 640, 205], [some(660, 820), some(-740, -600), 450, 640, 220]]
+  }[d.kind]();
+  land.peaks = at.map(([x, z, sx, sz, h]) => [x * flip, z, sx * wide, sz * wide, h * tall * (h > 0 ? some(0.88, 1.12) : 1)]);
+  // A tight cone on the biggest one gives experts a real summit.
+  const [x, z, , , h] = land.peaks[0];
+  land.peaks.push([x, z, lerp(260, 170, d.steep), lerp(280, 180, d.steep), h * lerp(0.12, 0.5, d.steep)]);
+  land.si = Math.floor(rnd() * 9000) + 500; land.sj = Math.floor(rnd() * 9000) + 500;
+  land.line = lerp(300, 520, d.height); land.wood = (d.trees - 0.5) * 0.36;
+  land.peakName = PEAK_NAMES[Math.floor(rnd() * PEAK_NAMES.length)];
+}
+
 /** @private Repeatable random value for a lattice point. */
 function hash(i, j) {
+  i += land.si; j += land.sj;
   let n = Math.imul(i, 374761393) + Math.imul(j, 668265263);
   n = Math.imul(n ^ (n >>> 13), 1274126177);
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
@@ -54,6 +84,7 @@ function ridged(x, y) {
 
 // The mountain before erosion. North is -z, so the summit is at the back and the valley in front.
 export function shape(x, z) {
+  if (land.kind) return grown(x, z);
   const wx = x + (noise(x / 420, z / 420) - 0.5) * 190;
   const wz = z + (noise(x / 420 + 40, z / 420 + 7) - 0.5) * 190;
   const peak = (px, pz, sx, sz, amp) => amp * Math.exp(-(((wx - px) / sx) ** 2) - (((wz - pz) / sz) ** 2));
@@ -63,11 +94,26 @@ export function shape(x, z) {
   y += ridged(wx / 700, wz / 900) * 150 * rise;              // spurs and gullies
   y += (noise(x / 330 + 9, z / 460) - 0.5) * 120 * rise;     // broad shoulders and bowls
   y += noise(x / 210, z / 210) * 14 + noise(x / 70, z / 70) * 4 * rise;
-  // Neighbouring ranges ring the valley, lower to the south where the road comes in.
+  return y + ranges(x, z);
+}
+
+/** @private Neighbouring ranges ring the valley, lower to the south where the road comes in. */
+function ranges(x, z) {
   const r = Math.hypot(x, z);
   const ring = smooth(1350, 3400, r) * lerp(1, 0.35, smooth(0, 1, z / (r + 1)));
-  y += ring * (180 + ridged(x / 1900 + 5, z / 1900 + 3) * 1050);
-  return y;
+  return ring * (180 + ridged(x / 1900 + 5, z / 1900 + 3) * 1050);
+}
+
+/** @private A mountain grown from a seed. Broad steps in the slope leave room for middling runs between the flats and the steeps. */
+function grown(x, z) {
+  const wx = x + (noise(x / 460, z / 460) - 0.5) * 220, wz = z + (noise(x / 460 + 40, z / 460 + 7) - 0.5) * 220, { steep, height } = land;
+  const climb = clamp((820 - z) / 1550, 0, 1.15), rise = Math.pow(climb, lerp(1.05, 1.35, steep)), tall = lerp(0.62, 1.3, height);
+  let y = rise * 250 * tall;
+  for (const [px, pz, sx, sz, h] of land.peaks) y += h * Math.exp(-(((wx - px) / sx) ** 2) - (((wz - pz) / sz) ** 2));
+  y += ridged(wx / 760, wz / 960) * lerp(60, 165, steep) * rise * lerp(0.8, 1.15, height);
+  y += (noise(x / 340 + 9, z / 480) - 0.5) * lerp(70, 130, steep) * rise;
+  y += noise(x / 210, z / 210) * 14 + noise(x / 70, z / 70) * lerp(1.5, 4, steep) * rise;
+  return y + ranges(x, z);
 }
 
 /** @private The height the coarse backdrop mesh shows, so the two meshes meet without a crack. */
@@ -80,7 +126,7 @@ function farHeight(x, z) {
 
 /** @private Rain erosion: each drop runs downhill, picking up soil when fast and leaving it when slow. */
 function erode(h, drops) {
-  const rnd = rng(11);
+  const rnd = rng(11 + land.seed);
   const brush = [];
   for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) {
     const w = 2.6 - Math.hypot(a, b);
@@ -119,6 +165,8 @@ function erode(h, drops) {
   }
 }
 
+setLand();
+
 export function generate() {
   const { raw } = terrain, wild = new Float32Array(V * V);
   for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) wild[j * V + i] = shape(i * CELL - HALF, j * CELL - HALF);
@@ -130,6 +178,8 @@ export function generate() {
     if (edge < 180) raw[k] = lerp(farHeight(x, z), raw[k], smooth(0, 180, edge));
   }
   terrain.h.set(raw);
+  let high = 0;
+  for (let k = 0; k < V * V; k++) { const x = (k % V) * CELL - HALF, z = ((k / V) | 0) * CELL - HALF; if (raw[k] > high && Math.abs(x) < (land.kind ? 950 : 400) && z > -1050) { high = raw[k]; land.summit = [x, z]; } }
 }
 
 // Height in metres at a world point.

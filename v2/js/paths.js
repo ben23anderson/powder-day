@@ -3,6 +3,7 @@
 import { heightAt, curve, clamp, lerp } from './terrain.js';
 import { state } from './resort.js';
 import { BUILDINGS, specOf, PLAZA } from './data.js';
+import { atBase, inBase } from './site.js';
 
 const CELL = 4, DETOUR = 1.5, SNOW = 1.7;   // a loop is added past DETOUR; keep it below SNOW, or guests cut across before a path appears
 const gap = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
@@ -39,7 +40,7 @@ function makeZone(hub, doors, chalets) {
     else for (let ox = -46; ox <= 46; ox += 3) for (let oz = -36; oz <= 36; oz += 3) { const p = turned(b, ox, oz); if (q.has(p.x, p.z)) q.snow[q.cell(p.x, p.z)] = wall; }
   }
   for (const c of chalets) round(c[0], c[1], 9, wall);
-  round(PLAZA.x, PLAZA.z + 20, 11, wall);
+  round(...atBase(0, 20), 11, wall);
   for (const p of all) { p.k = q.cell(p.x, p.z); q.snow[p.k] = Math.min(q.snow[p.k], 1); }
   return q;
 }
@@ -143,17 +144,18 @@ function pieces(q, kept, owner) {
 export function layPaths(chalets) {
   let last = Math.max(0, ...state.buildings.map((b) => b.id || 0));
   for (const b of state.buildings) b.id ||= ++last;
-  const now = JSON.stringify([state.kept, state.gone, state.stage, state.buildings.map((b) => [b.id, b.type, b.x, b.z, b.rot, b.nopath]), state.lifts.map((l) => [l.x0, l.z0, l.x1, l.z1]), state.trails.map((t) => [t.width, t.pts])]);
+  const now = JSON.stringify([PLAZA, state.land, state.kept, state.gone, state.stage, state.buildings.map((b) => [b.id, b.type, b.x, b.z, b.rot, b.nopath]), state.lifts.map((l) => [l.x0, l.z0, l.x1, l.z1]), state.trails.map((t) => [t.width, t.pts])]);
   if (now === signature && state.paths.laid) return;
   signature = now;
   // A bent path follows its doors when they move, and goes when they do.
   state.kept = state.kept.filter((e) => e.ends.every((id) => id == null || state.buildings.some((b) => b.id === id)));
   for (const e of state.kept) e.ends.forEach((id, i) => { if (id != null) { const d = doorOf(state.buildings.find((b) => b.id === id)); e.pts[i ? e.pts.length - 1 : 0] = [d.x, d.z]; } });
-  const groups = [{ hub: { x: PLAZA.x, z: PLAZA.z + 4 }, doors: state.lifts.filter((l) => l.z0 > 480).map(lineEnd) }];
+  const hub = atBase(0, 4);
+  const groups = !state.land || state.site ? [{ hub: { x: hub[0], z: hub[1] }, doors: state.lifts.filter((l) => inBase(l.x0, l.z0)).map(lineEnd) }] : [];
   for (const b of state.buildings) {
     if (BUILDINGS[b.type].reach) continue;           // crews don't need a path for guests
     const d = { ...doorOf(b), b };
-    if (b.z > 480) { groups[0].doors.push(d); continue; }
+    if (inBase(b.x, b.z)) { groups[0].doors.push(d); continue; }
     const tops = state.lifts.map((l) => ({ l, x: l.x1 + l.dx * 8, z: l.z1 + l.dz * 8 })).sort((p, r) => gap(p.x, p.z, b.x, b.z) - gap(r.x, r.z, b.x, b.z)), top = tops[0];
     if (!top || gap(top.x, top.z, b.x, b.z) > 220) continue;
     const g = groups.find((r) => r.l === top.l);

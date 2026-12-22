@@ -6,8 +6,8 @@ import { view } from './scene.js';
 const LIST = [
   ['Tools', [['V', 'Select'], ['L', 'Lifts'], ['T', 'Trails'], ['B', 'Build'], ['P', 'Terrain park'], ['G', 'Trees'], ['M', 'Map views']]],
   ['Time', [['1 2 3', 'Normal, fast, fastest'], ['Space', 'Pause or resume'], ['N', 'Skip to evening, or open the next morning']]],
-  ['Building', [['Enter', 'Build what you’ve placed'], ['Esc', 'Cancel'], [', .', 'Turn a building left or right'], ['Backspace', 'Take back the last point'], ['Z', 'Undo'], ['Shift Z', 'Redo']]],
-  ['View', [['W A S D', 'Move. Arrow keys work too'], ['Q E', 'Turn'], ['R F', 'Tilt'], ['+ −', 'Zoom'], ['C', 'Face the mountain'], ['Home', 'See the whole mountain'], ['J', 'Jump to today’s event'], ['H', 'Open or close this menu']]]
+  ['Building', [['Enter', 'Build what you’ve placed'], ['Esc', 'Cancel, or open the menu'], [', .', 'Turn a building left or right'], ['Backspace', 'Take back the last point'], ['Z', 'Undo'], ['Shift Z', 'Redo']]],
+  ['View', [['W A S D', 'Move. Arrow keys work too'], ['Q E', 'Turn'], ['R F', 'Tilt'], ['+ −', 'Zoom'], ['C', 'Face the mountain'], ['Home', 'See the whole mountain'], ['I', 'Show or hide the side panel'], ['J', 'Jump to today’s event'], ['H', 'Open or close this menu']]]
 ];
 const TOOLS = { v: 'look', l: 'lift', t: 'trail', b: 'building', p: 'park', g: 'trees', m: 'views' }, SPEEDS = { 1: 1, 2: 3, 3: 8 };
 const FEEL = [['pan', 'Moving', 'Dragging the ground, and W A S D'], ['turn', 'Turning and tilting', 'Right-drag, twisting two fingers, and Q E R F'], ['zoom', 'Zooming', 'Scroll wheel, trackpad, pinch, and +\u00a0−']];
@@ -40,7 +40,7 @@ export function setupHelp(act, drawSpeed) {
   el.addEventListener('click', (e) => { if (e.target === el) el.close(); });       // a click outside the card
   el.addEventListener('input', (e) => { const k = e.target.dataset.feel; if (k) { view.controls.feel[k] = +e.target.value; $(`feel_${k}`).textContent = word(+e.target.value); keep(); } });
   document.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || document.body.classList.contains('intro') || (e.target.tagName === 'INPUT' && e.target.type === 'text')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || /intro|picking/.test(document.body.className) || (e.target.tagName === 'INPUT' && e.target.type === 'text')) return;
     const k = e.key.toLowerCase(), turn = { ',': 1, '.': -1 }[k];
     if (k === '?' || k === 'h') { if (!e.repeat) openHelp(); return; }
     if (el.open) return;
@@ -52,5 +52,6 @@ export function setupHelp(act, drawSpeed) {
     else if (k === 'z') { if (e.shiftKey) act.redo(); else act.undo(); }
     else if (k === 'c') act.north();
     else if (k === 'j') act.watch();
+    else if (k === 'i') act.fold();
   });
 }

@@ -29,7 +29,7 @@ export function prism(len, rise, span, color, x, y, z, ry) {
 }
 
 // Plaza furniture: a fire pit and flags.
-export function plazaModel(ground) {
+export function plazaModel() {
   const p = [box(6, 0.9, 6, STONE, 0, 0, 0, 0.4), box(4.4, 0.3, 4.4, '#2a1a12', 0, 0.8, 0, 0.4)];
   for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; p.push(box(4, 0.9, 1.2, TIMBER, Math.sin(a) * 8.5, 0, Math.cos(a) * 8.5, a)); }
   for (let i = 0; i < 6; i++) { const x = -50 + i * 20; p.push(box(0.3, 13, 0.3, STEEL, x, 0, 34), box(0.15, 4.5, 2.2, i % 2 ? '#d93f12' : '#123f36', x, 8, 35.2)); }
@@ -37,7 +37,7 @@ export function plazaModel(ground) {
   body.castShadow = body.receiveShadow = true;
   const fire = new T.Mesh(new T.ConeGeometry(1.7, 3.4, 7), new T.MeshBasicMaterial({ color: '#ff9a3d', toneMapped: false }));
   fire.position.y = 2.6;
-  g.add(body, fire); g.position.set(ground.x, ground.y, ground.z);
+  g.add(body, fire);
   return g;
 }
 
@@ -223,10 +223,10 @@ export function eventModel(v, plaza, stands) {
   const g = new T.Group(), fans = [], t = v.trail, add = (m) => { g.add(m); fans.push(...(m.userData.fans || [])); };
   for (const b of stands) add(fansIn(b));
   if (v.kind === 'concert') {
-    const x = plaza.x - 34, z = plaza.z - 6, y = heightAt(x, z), s = new T.Mesh(T.mergeGeometries([box(18, 2, 10, '#22282c', 0, 0, 0), box(19, 1, 11, '#123f36', 0, 12, 0), ...[-8.5, 8.5].flatMap((q) => [box(0.6, 12, 0.6, STEEL, q, 0, 4.5), box(0.6, 12, 0.6, STEEL, q, 0, -4.5), box(3, 7, 3, '#15191c', q, 2, 2)]), box(14, 6, 0.4, '#d93f12', 0, 4, -4.4)]), solid);
-    s.position.set(x, y, z); g.add(s);
-    const lights = new T.Mesh(T.mergeGeometries([-6, -2, 2, 6].map((q) => box(1.4, 0.8, 0.8, GLASS, q, 11, 4))), windows); lights.position.copy(s.position); g.add(lights);
-    if (!stands.length) for (const o of [-13, 13]) add(stand(x + o, z + 24, Math.PI, 60));
+    const cos = Math.cos(plaza.rot), sin = Math.sin(plaza.rot), out = (a, b) => [plaza.x + a * cos + b * sin, plaza.z - a * sin + b * cos], [x, z] = out(-34, -6), y = heightAt(x, z), s = new T.Mesh(T.mergeGeometries([box(18, 2, 10, '#22282c', 0, 0, 0), box(19, 1, 11, '#123f36', 0, 12, 0), ...[-8.5, 8.5].flatMap((q) => [box(0.6, 12, 0.6, STEEL, q, 0, 4.5), box(0.6, 12, 0.6, STEEL, q, 0, -4.5), box(3, 7, 3, '#15191c', q, 2, 2)]), box(14, 6, 0.4, '#d93f12', 0, 4, -4.4)]), solid);
+    s.position.set(x, y, z); s.rotation.y = plaza.rot; g.add(s);
+    const lights = new T.Mesh(T.mergeGeometries([-6, -2, 2, 6].map((q) => box(1.4, 0.8, 0.8, GLASS, q, 11, 4))), windows); lights.position.copy(s.position); lights.rotation.y = plaza.rot; g.add(lights);
+    if (!stands.length) for (const o of [-13, 13]) add(stand(...out(o - 34, 18), Math.PI + plaza.rot, 60));
   } else {
     const last = t.line.length - 1, spot = (i, side) => { const [x, z] = t.line[i], [bx, bz] = t.line[Math.min(last, i + 1)], l = Math.hypot(bx - x, bz - z) || 1, nx = (bz - z) / l, nz = -(bx - x) / l, d = t.width / 2 + 9; return [x + nx * d * side, z + nz * d * side, Math.atan2(-nx * side, -nz * side)]; };
     if (v.kind !== 'torch') { g.add(arch(t, 1, '#1467c8'), arch(t, Math.max(2, last - 3), '#d93f12')); if (!stands.length) { add(stand(...spot(Math.max(0, last - 6), 1), 80)); add(stand(...spot(Math.max(0, last - 7), -1), 80)); } }
@@ -244,9 +244,9 @@ export function eventModel(v, plaza, stands) {
   return g;
 }
 // The flame that stays in the village after the Mountain Games.
-export function flameModel(p) {
+export function flameModel() {
   const g = new T.Group(), body = new T.Mesh(T.mergeGeometries([box(7, 1, 7, STONE, 0, 0, 0), box(1.4, 14, 1.4, '#c9d2d6', 0, 0, 0), part(new T.CylinderGeometry(3.4, 1.2, 3, 12), '#c9d2d6', 0, 15, 0)]), solid), fire = new T.Mesh(new T.ConeGeometry(2.6, 7, 9), new T.MeshBasicMaterial({ color: '#ff9a3d', toneMapped: false }));
   fire.position.y = 19.5; body.castShadow = true; g.scale.setScalar(1.4);
-  g.add(body, fire); g.position.set(p.x, p.y, p.z);
+  g.add(body, fire);
   return g;
 }

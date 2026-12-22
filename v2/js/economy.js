@@ -77,6 +77,17 @@ export function openDay() {
 // Share of the day's guests who have arrived by an hour: a morning rush, then a trickle.
 const arrivedBy = (hour) => clamp(1 - Math.exp(-Math.max(0, hour - 8.5) * 1.05), 0, 1);
 
+/** @private What a full day's staff costs for the guests so far. */
+const wages = () => (2200 + state.arrived * [9, 22, 36, 62][state.stage]) * (1 - 0.1 * perk('crew'));
+/** @private Money in, less money out, so far today. */
+const net = () => Object.keys(LINES).reduce((s, k) => s + (COSTS.includes(k) ? -state.today[k] : state.today[k]), 0);
+/** @private Move what today has made since the last look into the bank, so cash climbs while the lifts turn. */
+function bank() {
+  const now = net();
+  state.cash += now - (state.today.banked || 0);
+  state.today.banked = now;
+}
+
 export function stepEconomy(dt) {
   const before = state.hour;
   state.hour += dt * DAY_SPEED;
@@ -96,12 +107,14 @@ export function stepEconomy(dt) {
     for (const l of state.lifts) if (l.open) state.today.lifts += LIFTS[l.type].run * open;
     for (const b of state.buildings) state.today.upkeep += specOf(b).run * open;
   } else if (state.hour < closing()) for (const l of state.lifts) if (l.open && l.starts.some((t) => t.lit)) state.today.lifts += LIFTS[l.type].run * open;
+  state.today.staff = wages() * clamp((state.hour - 8.5) / (closing() - 8.5), 0, 1);
+  bank();
 }
 
 // Lifts have stopped: settle the bills, move the reputation, check the goals.
 export function closeDay() {
   const t = state.today, lit = nightOn() ? openTrails().filter((r) => r.lit).length : 0, km = groomTonight() / 1000, guests = Math.round(state.arrived);
-  t.staff = (2200 + guests * [9, 22, 36, 62][state.stage]) * (1 - 0.1 * perk('crew'));
+  t.staff = wages();
   const show = closeEvent(averageMood(), patrol.left);
   t.events = show ? show.pay : 0;
   t.lights = lit * LIGHTS.run;
@@ -110,8 +123,8 @@ export function closeDay() {
   t.snow = state.snowmaking ? 900 + openTrails().reduce((s, r) => s + r.length, 0) * 1.1 : 0;
   t.interest = state.debt * 0.0012;
   t.rooms = rooms() * clamp(0.3 + state.reputation / 150, 0, 0.96) * [90, 120, 170, 240][state.stage];
-  const profit = Object.keys(LINES).reduce((s, k) => s + (COSTS.includes(k) ? -t[k] : t[k]), 0), mood = averageMood();
-  state.cash += profit;
+  const profit = net(), mood = averageMood();
+  bank();
   // Word gets round about worn runs, and when someone is left lying on one.
   const shift = clamp((mood - 16 * (t.worn || 0) - state.reputation) * 0.16, -6, 5) - Math.min(2, patrol.left * 0.3);
   const was = state.reputation;

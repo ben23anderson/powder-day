@@ -75,7 +75,7 @@ const PAGES = {
     <h3>Profit and loss</h3>
     <table><thead><tr><th></th><th>Today</th><th>${l ? 'Yesterday' : ''}</th></tr></thead><tbody>${Object.entries(NAMES).filter(([k]) => t[k] > 0 || l?.[k] > 0).map(([k, n]) => `<tr><td>${n}</td><td class="${COSTS.includes(k) ? 'neg' : ''}">${COSTS.includes(k) ? money(-t[k]) : money(t[k])}</td><td class="${COSTS.includes(k) ? 'neg' : ''}">${l ? (COSTS.includes(k) ? money(-l[k]) : money(l[k])) : ''}</td></tr>`).join('')}
     <tr class="sum"><td>So far</td><td>${money(net(t))}</td><td>${l ? money(l.profit) : ''}</td></tr></tbody></table>
-    <p>Staff, grooming, rooms and interest are settled at closing.</p>
+    <p>Tickets, food and wages reach your cash as the day goes on. Grooming, rooms and interest are settled at closing.</p>
     <h3>Snowmaking</h3><p>Adds about 2 in of base a night. A deeper base keeps runs from getting skied off by the afternoon.</p>
     <button class="wide quiet" data-do="snow" aria-pressed="${state.snowmaking}">${state.snowmaking ? 'Guns are on. Turn off' : 'Turn the guns on tonight'}</button>
     <h3>Bank loan</h3><p>You owe ${money(state.debt)} of a ${money(loanLimit())} limit. Interest is ${money(state.debt * 0.0012)} a day.</p>

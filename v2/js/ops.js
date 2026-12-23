@@ -4,6 +4,7 @@ import { state, openTrails } from './resort.js';
 import { specOf } from './data.js';
 import { featSpot } from './park.js';
 import { tooBig, trimmed } from './runs.js';
+import { charm } from './upkeep.js';
 import { roped, held, perk, reserved } from './events.js';
 
 export const CAT = { cost: 20000, run: 350, range: 2000 };   // `range`: metres of standard-width run one cat grooms in a night
@@ -21,7 +22,7 @@ export const catWork = (t) => t.length * t.width / 36;
 
 // Who grooms what tonight. The most skied runs go first, each to the shed in reach with the most range left.
 export function groomPlan() {
-  const sheds = crews('shed').map((b) => ({ b, left: (b.cats || 0) * catRange() })), jobs = new Map(), missed = new Map();
+  const sheds = crews('shed').map((b) => ({ b, left: (b.cats || 0) * catRange() * (0.5 + 0.5 * charm(b)) })), jobs = new Map(), missed = new Map();
   const runs = openTrails().filter((t) => t.groom && t.style !== 'glade' && (t.style !== 'mogul' || tooBig(t))).sort((a, b) => (b.passes || 0) / b.length - (a.passes || 0) / a.length);
   for (const t of runs) {
     const near = sheds.filter((s) => t.line.some((p) => inReach(s.b, p[0], p[1]))).sort((a, b) => b.left - a.left);
@@ -104,7 +105,7 @@ export const DUSK = 15.6;            // lifts without a lit run stop loading
 const LAST_RIDE = 20;
 const litFrom = (l) => l.open && (l.starts || []).some((t) => t.open && !t.dead && t.lit);
 export const nightOn = () => state.lifts.some(litFrom);
-export const closing = () => (nightOn() ? 21 : 18.2);
+export const closing = () => (nightOn() || state.event?.night ? 21 : 18.2);
 export const skiable = (t) => t.open && !t.dead && !roped(t) && (state.hour < DUSK || t.lit);
 export const loading = (l) => l.open && !held(l) && !reserved(l) && (state.hour < DUSK || (state.hour < LAST_RIDE && litFrom(l)));
 // The after-work crowd, as a share of the day's guests. It takes about a mile of lit runs to draw them all.

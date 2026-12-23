@@ -2,13 +2,14 @@
 import * as T from '../vendor/three.js';
 import { bumpSize } from './runs.js';
 import { cameraControls } from './camera.js';
-import { terrain, land, SIZE, N, CELL, HALF, FAR_CELL, heightAt, gradeAt, shape, noise, rng, clamp, lerp, smooth, grip, share } from './terrain.js';
+import { terrain, land, lineAt, SIZE, N, CELL, HALF, COLS, ROW, EAST, FAR_CELL, heightAt, gradeAt, shape, noise, rng, clamp, lerp, smooth, grip, share } from './terrain.js';
 
 const V = N + 1;
-const MAP = 1200;                    // surface texture, 2 m per pixel
+const MAP = 1200;                    // rows in the surface texture, 2 m per pixel
+const wide = () => COLS * CELL / SIZE * MAP;     // and pixels across
 
 export const view = {};              // renderer, scene, camera, controls, sun, and shared shader values
-const shared = { uNight: { value: 0 }, uFresh: { value: 0.4 }, uTime: { value: 0 }, uHeat: { value: null }, uHeatOn: { value: 0 } };
+const shared = { uNight: { value: 0 }, uFresh: { value: 0.4 }, uTime: { value: 0 }, uHeat: { value: null }, uHeatOn: { value: 0 }, uMap: { value: null }, uSpan: { value: new T.Vector2() }, uGrid: { value: new T.Vector2() } };
 export function heatOn(tex, on) { shared.uHeat.value = tex; shared.uHeatOn.value = on ? 1 : 0; }
 
 const NOISE = `
@@ -151,19 +152,19 @@ function addSnowfall() {
 function snowMaterial(surface) {
   const m = new T.MeshStandardMaterial({ roughness: 0.82, metalness: 0 });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, shared, { uMap: { value: surface } });
+    Object.assign(s.uniforms, shared);
     s.vertexShader = (surface ? '#define NEAR\n' : '') + s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aux;varying vec2 vAux;varying vec3 vW,vUp;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAux=aux;vW=position;vUp=normal;');
     s.fragmentShader = (surface ? '#define NEAR\n' : '') + s.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec2 vAux;varying vec3 vW,vUp;uniform float uNight,uFresh,uHeatOn;uniform sampler2D uMap,uHeat;${NOISE}
+        varying vec2 vAux;varying vec3 vW,vUp;uniform float uNight,uFresh,uHeatOn;uniform sampler2D uMap,uHeat;uniform vec2 uSpan,uGrid;${NOISE}
         float gRock,gRun,gSide,gPlaza,gTar;`)
       .replace('#include <color_fragment>', `
         vec3 up=normalize(vUp);float far=length(vViewPosition);
         gRun=0.;gSide=0.;gPlaza=0.;gTar=0.;
         #ifdef NEAR
-          vec4 sf=texture2D(uMap,vW.xz/${SIZE.toFixed(1)}+.5);gRun=sf.r;gSide=sf.g;gPlaza=sf.b;gTar=sf.a;
+          vec4 sf=texture2D(uMap,(vW.xz+${HALF.toFixed(1)})/uSpan);gRun=sf.r;gSide=sf.g;gPlaza=sf.b;gTar=sf.a;
         #endif
         float n1=fbm(vW.xz*.018),n2=fbm(vW.xz*.11),steep=1.-up.y;
         float run=smoothstep(.2,.55,gRun+(n2-.5)*.25);
@@ -192,7 +193,7 @@ function snowMaterial(surface) {
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.47,.40,.35)*(.85+.3*n2),smoothstep(1.05,1.45,gPlaza)*.9);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.21,.23)*(.8+.5*n2),smoothstep(.4,.6,gTar)*(1.-.3*smoothstep(.55,.7,n2)));
         #ifdef NEAR
-          vec4 heat=texture2D(uHeat,((vW.xz+${HALF.toFixed(1)})/${CELL.toFixed(1)}+.5)/${V.toFixed(1)});
+          vec4 heat=texture2D(uHeat,((vW.xz+${HALF.toFixed(1)})/${CELL.toFixed(1)}+.5)/uGrid);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.33)))*.85,uHeatOn*.7);
           diffuseColor.rgb=mix(diffuseColor.rgb,heat.rgb,heat.a*uHeatOn);
         #endif`)
@@ -212,37 +213,42 @@ function snowMaterial(surface) {
 }
 
 export function buildGround() {
-  // Playable ground.
-  const g = new T.BufferGeometry(), index = new Uint32Array(N * N * 6);
-  g.setAttribute('position', new T.BufferAttribute(new Float32Array(V * V * 3), 3));
-  g.setAttribute('normal', new T.BufferAttribute(new Float32Array(V * V * 3), 3));
-  g.setAttribute('aux', new T.BufferAttribute(new Float32Array(V * V * 2), 2));
-  for (let j = 0, q = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const a = j * V + i;
-    index.set([a, a + V, a + 1, a + 1, a + V, a + V + 1], q); q += 6;
-  }
-  g.setIndex(new T.BufferAttribute(index, 1));
-  const data = new Uint16Array(MAP * MAP * 4);
-  const tex = new T.DataTexture(data, MAP, MAP, T.RGBAFormat, T.HalfFloatType);
-  tex.magFilter = tex.minFilter = T.LinearFilter;
-  view.surface = { data, tex };
-  view.ground = new T.Mesh(g, snowMaterial(tex));
+  view.ground = new T.Mesh(new T.BufferGeometry(), snowMaterial(true));
   view.ground.receiveShadow = view.ground.castShadow = true;
   view.ground.frustumCulled = false;
-  view.scene.add(view.ground);
-  view.far = new T.Mesh(new T.BufferGeometry(), snowMaterial(null));
-  view.scene.add(view.far);
+  view.far = new T.Mesh(new T.BufferGeometry(), snowMaterial(false));
+  view.scene.add(view.ground, view.far);
+}
+/** @private The playable ground's mesh and surface texture, made again only when the map changes width. */
+function sizeGround() {
+  if (view.across === COLS) return;
+  view.across = COLS;
+  const g = new T.BufferGeometry(), index = new Uint32Array(COLS * N * 6), W = wide();
+  g.setAttribute('position', new T.BufferAttribute(new Float32Array(ROW * V * 3), 3));
+  g.setAttribute('normal', new T.BufferAttribute(new Float32Array(ROW * V * 3), 3));
+  g.setAttribute('aux', new T.BufferAttribute(new Float32Array(ROW * V * 2), 2));
+  for (let j = 0, q = 0; j < N; j++) for (let i = 0; i < COLS; i++) {
+    const a = j * ROW + i;
+    index.set([a, a + ROW, a + 1, a + 1, a + ROW, a + ROW + 1], q); q += 6;
+  }
+  g.setIndex(new T.BufferAttribute(index, 1));
+  const data = new Uint16Array(W * MAP * 4), tex = new T.DataTexture(data, W, MAP, T.RGBAFormat, T.HalfFloatType);
+  tex.magFilter = tex.minFilter = T.LinearFilter;
+  view.ground.geometry.dispose(); view.surface?.tex.dispose(); view.heat?.tex.dispose();
+  view.ground.geometry = g; view.surface = { data, tex }; view.dist = view.joins = view.heat = null;
+  shared.uMap.value = tex; shared.uSpan.value.set(COLS * CELL, SIZE); shared.uGrid.value.set(ROW, V);
 }
 
 // The far ranges, with a square hole where the playable ground sits. A new mountain needs a new backdrop and forest.
 export function buildRanges() {
+  sizeGround();
   woods = null; view.could = null;
   const K = 140, W = K + 1, p = [], aux = [], idx = [];
   for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) {
     const x = (i - K / 2) * FAR_CELL, z = (j - K / 2) * FAR_CELL, y = shape(x, z);
     p.push(x, y, z);
     aux.push(0, forestAt(x, z, y, 0.3));
-    if (i < K && j < K && !(x >= -HALF && x < HALF && z >= -HALF && z < HALF)) { const a = j * W + i; idx.push(a, a + W, a + 1, a + 1, a + W, a + W + 1); }
+    if (i < K && j < K && !(x >= -HALF && x < EAST && z >= -HALF && z < HALF)) { const a = j * W + i; idx.push(a, a + W, a + 1, a + 1, a + W, a + W + 1); }
   }
   const f = new T.BufferGeometry();
   f.setAttribute('position', new T.Float32BufferAttribute(p, 3));
@@ -253,19 +259,19 @@ export function buildRanges() {
 
 // How wooded a spot is, 0 to 1: thick on lower slopes, thinning to nothing at the tree line.
 const thick = (x, z) => smooth(0.3 - land.wood, 0.52 - land.wood, noise(x / 170 + 3, z / 170 - 8) * 0.65 + noise(x / 60, z / 60) * 0.35);
-const treeLine = (x, z) => land.line + (noise(x / 240, z / 240) - 0.5) * 130;
+const treeLine = (x, z) => lineAt(x) + (noise(x / 240, z / 240) - 0.5) * 130;
 export function forestAt(x, z, y, grade, wood = thick(x, z), line = treeLine(x, z)) {
   return clamp(wood * smooth(line, line - 90, y) * smooth(1.15, 0.75, grade) * (0.35 + 0.65 * smooth(4, 45, y)), 0, 1);
 }
 
 let woods;   // the two noise maps behind the forest, worked out once because they never change
 export function refreshGround() {
-  woods ||= Array.from({ length: V * V }, (_, k) => { const x = (k % V) * CELL - HALF, z = ((k / V) | 0) * CELL - HALF; return [thick(x, z), treeLine(x, z)]; });
+  woods ||= Array.from({ length: ROW * V }, (_, k) => { const x = (k % ROW) * CELL - HALF, z = ((k / ROW) | 0) * CELL - HALF; return [thick(x, z), treeLine(x, z)]; });
   const { h, ao } = terrain, g = view.ground.geometry;
   const p = g.attributes.position.array, n = g.attributes.normal.array, a = g.attributes.aux.array;
-  for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
-    const k = j * V + i, x = i * CELL - HALF, z = j * CELL - HALF;
-    const l = h[k - (i > 0 ? 1 : 0)], r = h[k + (i < N ? 1 : 0)], t = h[k - (j > 0 ? V : 0)], b = h[k + (j < N ? V : 0)];
+  for (let j = 0; j < V; j++) for (let i = 0; i < ROW; i++) {
+    const k = j * ROW + i, x = i * CELL - HALF, z = j * CELL - HALF;
+    const l = h[k - (i > 0 ? 1 : 0)], r = h[k + (i < COLS ? 1 : 0)], t = h[k - (j > 0 ? ROW : 0)], b = h[k + (j < N ? ROW : 0)];
     const nx = l - r, nz = t - b, ny = 2 * CELL, len = Math.sqrt(nx * nx + ny * ny + nz * nz);
     p[k * 3] = x; p[k * 3 + 1] = h[k]; p[k * 3 + 2] = z;
     n[k * 3] = nx / len; n[k * 3 + 1] = ny / len; n[k * 3 + 2] = nz / len;
@@ -278,21 +284,21 @@ export function refreshGround() {
 // Paint what lies on the ground. Channels: run (1 groomed, 0.8 not, 1.2 to 2.5 for moguls by size), metres across the run, village paving, asphalt.
 const UNSEEN = 1e9;
 export function paintSurface(trails, plazas, roads, paths) {
-  const { data, tex } = view.surface, px = SIZE / MAP, half = T.DataUtils.toHalfFloat;
+  const { data, tex } = view.surface, px = SIZE / MAP, W = wide(), half = T.DataUtils.toHalfFloat;
   data.fill(0);
-  const dist = view.dist ||= new Float32Array(MAP * MAP);
+  const dist = view.dist ||= new Float32Array(W * MAP);
   const strip = (line, reach, fn) => {
     let west = 1e9, north = 1e9, east = -1e9, south = -1e9;
     for (const [x, z] of line) { west = Math.min(west, x); east = Math.max(east, x); north = Math.min(north, z); south = Math.max(south, z); }
-    const cell = (v) => clamp(((v + HALF) / px) | 0, 0, MAP - 1), a = cell(west - reach), b = cell(east + reach) + 1;
-    for (let j = cell(north - reach); j <= cell(south + reach); j++) dist.fill(UNSEEN, j * MAP + a, j * MAP + b);
+    const cell = (v, most) => clamp(((v + HALF) / px) | 0, 0, most - 1), a = cell(west - reach, W), b = cell(east + reach, W) + 1;
+    for (let j = cell(north - reach, MAP); j <= cell(south + reach, MAP); j++) dist.fill(UNSEEN, j * W + a, j * W + b);
     for (let s = 0; s < line.length - 1; s++) {
       const [ax, az] = line[s], [bx, bz] = line[s + 1], dx = bx - ax, dz = bz - az, ll = dx * dx + dz * dz || 1, l = Math.sqrt(ll);
-      const i0 = Math.max(0, ((Math.min(ax, bx) - reach + HALF) / px) | 0), i1 = Math.min(MAP - 1, ((Math.max(ax, bx) + reach + HALF) / px) | 0);
+      const i0 = Math.max(0, ((Math.min(ax, bx) - reach + HALF) / px) | 0), i1 = Math.min(W - 1, ((Math.max(ax, bx) + reach + HALF) / px) | 0);
       const j0 = Math.max(0, ((Math.min(az, bz) - reach + HALF) / px) | 0), j1 = Math.min(MAP - 1, ((Math.max(az, bz) + reach + HALF) / px) | 0);
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
         const x = (i + 0.5) * px - HALF, z = (j + 0.5) * px - HALF, t = clamp(((x - ax) * dx + (z - az) * dz) / ll, 0, 1);
-        const ox = x - ax - dx * t, oz = z - az - dz * t, d = Math.sqrt(ox * ox + oz * oz), k = j * MAP + i;
+        const ox = x - ax - dx * t, oz = z - az - dz * t, d = Math.sqrt(ox * ox + oz * oz), k = j * W + i;
         if (d > reach || d >= dist[k]) continue;
         const first = dist[k] === UNSEEN;
         dist[k] = d;
@@ -301,7 +307,7 @@ export function paintSurface(trails, plazas, roads, paths) {
     }
   };
   // For each spot: the firmest grip on it, the kind of snow, how much is run, and how close it is to a join.
-  const [held, kind, cover, fade, sides, along] = view.joins ||= Array.from({ length: 6 }, () => new Float32Array(MAP * MAP));
+  const [held, kind, cover, fade, sides, along] = view.joins ||= Array.from({ length: 6 }, () => new Float32Array(W * MAP));
   for (const a of [held, kind, cover, fade]) a.fill(0);
   for (const t of trails) {
     const top = t.style === 'mogul' ? 1.2 + bumpSize(t) : t.smooth ? 1 : 0.8, reach = t.width / 2 + 3, spots = [];
@@ -322,10 +328,10 @@ export function paintSurface(trails, plazas, roads, paths) {
   for (const p of plazas) for (let j = 0; j < MAP; j++) {
     const z = (j + 0.5) * px - HALF;
     if (Math.abs(z - p.z) > p.r * 1.25) continue;
-    for (let i = Math.max(0, ((p.x - p.r * 1.25 + HALF) / px) | 0); i < Math.min(MAP, (p.x + p.r * 1.25 + HALF) / px); i++) {
+    for (let i = Math.max(0, ((p.x - p.r * 1.25 + HALF) / px) | 0); i < Math.min(W, (p.x + p.r * 1.25 + HALF) / px); i++) {
       const x = (i + 0.5) * px - HALF, ox = x - p.x, oz = z - p.z, cos = Math.cos(p.rot || 0), sin = Math.sin(p.rot || 0);
       const d = p.square ? Math.max(Math.abs(ox * cos - oz * sin), Math.abs(ox * sin + oz * cos) * 1.5) : Math.hypot(ox, oz);
-      const q = (j * MAP + i) * 4 + (p.square ? 3 : 2);
+      const q = (j * W + i) * 4 + (p.square ? 3 : 2);
       if (d < p.r) data[q] = Math.max(data[q], half(1 - smooth(p.r * (p.square ? 0.95 : 0.55), p.r, d)));   // positive half floats sort like integers
     }
   }
@@ -335,7 +341,7 @@ export function paintSurface(trails, plazas, roads, paths) {
 
 /** @private True where a run, building pad or road covers the ground. */
 function cleared(x, z) {
-  const i = clamp(((x + HALF) / SIZE * MAP) | 0, 0, MAP - 1), j = clamp(((z + HALF) / SIZE * MAP) | 0, 0, MAP - 1), d = view.surface.data, k = (j * MAP + i) * 4;
+  const W = wide(), i = clamp(((x + HALF) / SIZE * MAP) | 0, 0, W - 1), j = clamp(((z + HALF) / SIZE * MAP) | 0, 0, MAP - 1), d = view.surface.data, k = (j * W + i) * 4;
   return d[k] > 11000 || d[k + 2] || d[k + 3];
 }
 
@@ -356,6 +362,13 @@ function treeGeometry(cones, sides, rows, tip) {
 }
 
 const TILES = 8, PATCH = SIZE / TILES;   // the forest is split into 8 x 8 patches, so off-screen ones are skipped and an edit replants only its own
+// The second peak's patches, and its squares of the tree brush's grid, come after all the first mountain's, so old ones keep their numbers.
+const FIRST = TILES * TILES, HALF_ROW = TILES / 2;
+export const TREE_CELL = 12, TREES = 60000;
+export function treeSpot(x, z) {
+  const i = Math.floor((x + HALF) / TREE_CELL), j = Math.floor((z + HALF) / TREE_CELL);
+  return i < 0 || j < 0 || j >= 200 || i >= (EAST + HALF) / TREE_CELL ? -1 : i < 200 ? j * 200 + i : 40000 + j * 100 + i - 200;
+}
 // `trees` is the player's brushwork on a 12 m grid. `box` limits the work to the patches it touches: [x0, z0, x1, z1].
 export function plantForest(trees, box) {
   const gap = innerWidth < 700 ? 12 : 9, o = new T.Object3D(), c = new T.Color();
@@ -363,23 +376,25 @@ export function plantForest(trees, box) {
   view.treeFar ||= treeGeometry([[2.8, 7, 1.4], [1.9, 6, 5.2]], 5, 1, 0.3);
   view.treeMat ||= new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true, emissive: '#1a3a4a', emissiveIntensity: 0.12 });
   if (!view.forest) { view.forest = new T.Group(); view.patches = []; view.scene.add(view.forest); }
-  for (let n = 0; n < TILES * TILES; n++) {
-    const x0 = (n % TILES) * PATCH - HALF, z0 = (n / TILES | 0) * PATCH - HALF, rnd = rng(77 + n * 131), spots = [];
+  const count = EAST > HALF ? FIRST * 1.5 : FIRST;
+  for (let n = count; n < view.patches.length; n++) if (view.patches[n]) { view.forest.remove(view.patches[n]); view.patches[n].dispose(); view.patches[n] = null; }
+  for (let n = 0; n < count; n++) {
+    const m = n - FIRST, old = m < 0, x0 = old ? (n % TILES) * PATCH - HALF : HALF + (m % HALF_ROW) * PATCH, z0 = (old ? n / TILES | 0 : m / HALF_ROW | 0) * PATCH - HALF, most = (old ? HALF : EAST) - 8, rnd = rng(77 + n * 131), spots = [];
     if (box && (box[0] > x0 + PATCH || box[2] < x0 || box[1] > z0 + PATCH || box[3] < z0)) continue;
     if (view.patches[n]) { view.forest.remove(view.patches[n]); view.patches[n].dispose(); view.patches[n] = null; }
     // Where trees could stand never changes, so it is worked out once: x, z, size, a die roll and how wooded it is.
     const could = (view.could ||= [])[n] ||= [];
     if (!could.length) for (let z = z0; z < z0 + PATCH; z += gap) for (let x = x0; x < x0 + PATCH; x += gap) {
-      const px = clamp(x + (rnd() - 0.5) * gap * 1.3, 8 - HALF, HALF - 8), pz = clamp(z + (rnd() - 0.5) * gap * 1.3, 8 - HALF, HALF - 8), size = 0.75 + rnd() * 0.75, roll = rnd();
+      const px = clamp(x + (rnd() - 0.5) * gap * 1.3, 8 - HALF, most), pz = clamp(z + (rnd() - 0.5) * gap * 1.3, 8 - HALF, HALF - 8), size = 0.75 + rnd() * 0.75, roll = rnd();
       could.push([px, pz, size, roll, forestAt(px, pz, heightAt(px, pz, terrain.raw), gradeAt(px, pz, terrain.raw)) * 0.95]);
     }
     for (const [px, pz, size, roll, wooded] of could) {
-      const own = trees[((pz + HALF) / 12 | 0) * 200 + ((px + HALF) / 12 | 0)];
+      const own = trees[treeSpot(px, pz)];
       if (own === 1 || roll > (own === 2 ? 0.75 : wooded)) continue;
       if (!cleared(px, pz) && !view.keepClear(px, pz)) spots.push([px, pz, size, roll]);
     }
     // Glades keep their own trees, unless the player's brush cleared them.
-    for (const q of view.glades || []) if (q[0] >= x0 && q[0] < x0 + PATCH && q[1] >= z0 && q[1] < z0 + PATCH && trees[((q[1] + HALF) / 12 | 0) * 200 + ((q[0] + HALF) / 12 | 0)] !== 1) spots.push(q);
+    for (const q of view.glades || []) if (q[0] >= x0 && q[0] < x0 + PATCH && q[1] >= z0 && q[1] < z0 + PATCH && trees[treeSpot(q[0], q[1])] !== 1) spots.push(q);
     if (!spots.length) continue;
     const mesh = view.patches[n] = new T.InstancedMesh(view.treeFar, view.treeMat, spots.length);
     spots.forEach(([x, z, s, roll], i) => {
@@ -407,7 +422,7 @@ export function pickGround(cx, cy) {
   let was = 0;
   for (let t = 5; t < 6000; t += 4 + t * 0.004) {
     const x = o.x + d.x * t, z = o.z + d.z * t;
-    if (Math.max(Math.abs(x), Math.abs(z)) < HALF - 30 && o.y + d.y * t < heightAt(x, z)) {
+    if (x > 30 - HALF && x < EAST - 30 && Math.abs(z) < HALF - 30 && o.y + d.y * t < heightAt(x, z)) {
       let lo = was, hi = t;
       for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (o.y + d.y * m < heightAt(o.x + d.x * m, o.z + d.z * m)) hi = m; else lo = m; }
       return { x: o.x + d.x * hi, z: o.z + d.z * hi };

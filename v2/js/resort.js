@@ -1,18 +1,20 @@
 // The resort itself: what has been built, how it reshapes the mountain, and how lifts and runs connect.
 import * as T from '../vendor/three.js';
-import { terrain, setLand, generate, heightAt, gradeAt, gradePad, gradeTrail, curve, shade, clamp, lerp, rng } from './terrain.js';
-import { view, buildRanges, refreshGround, paintSurface, plantForest } from './scene.js';
+import { terrain, HALF, setLand, setNext, generate, heightAt, gradeAt, gradePad, gradeTrail, curve, shade, clamp, lerp, rng } from './terrain.js';
+import { view, buildRanges, refreshGround, paintSurface, plantForest, TREES } from './scene.js';
 import { buildingModel } from './buildings.js';
 import { liftModel, lampPosts, floodlights, flameModel, plazaModel, carMesh } from './models.js';
 import { drawParks } from './park.js';
 import { layGlades, ratingOf } from './runs.js';
 import { layPaths, setRacks } from './paths.js';
 import { crowd } from './skiers.js';
-import { newSeason, hosted } from './events.js';
+import { newSeason, hosted, EVENTS } from './events.js';
+import { fenceModel, fencedBy, along } from './fences.js';
+import { layTrack, trackModel } from './coaster.js';
 import { layRoads } from './roads.js';
 import { setSite, atBase } from './site.js';
 import { writeSave } from './saves.js';
-import { LIFTS, BUILDINGS, PLAZA, CHALETS, RESORTS, fullLevel } from './data.js';
+import { LIFTS, BUILDINGS, PLAZA, CHALETS, RESORTS, LAST, fullLevel } from './data.js';
 
 export const state = { lifts: [], trails: [], buildings: [] };
 export const JOIN = 45;                   // metres within which a run meets a lift top or another run
@@ -20,13 +22,13 @@ export const REACH = 150;                 // metres skiers will glide from a run
 const near = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 
 // What a save holds. It is written after every change, every hour and every night.
-const PLAIN = ['stage', 'cash', 'debt', 'reputation', 'markup', 'tramMarkup', 'dayNo', 'snowmaking', 'base', 'fresh', 'weather', 'tomorrow', 'bestGuests', 'bestProfit', 'style', 'season', 'perks', 'trophies', 'calm', 'trouble', 'lastTrouble', 'guide', 'late', 'name', 'land', 'site', 'free', 'waiting'];
+const PLAIN = ['stage', 'cash', 'debt', 'reputation', 'markup', 'tramMarkup', 'dayNo', 'snowmaking', 'base', 'fresh', 'weather', 'tomorrow', 'bestGuests', 'bestProfit', 'style', 'season', 'perks', 'trophies', 'calm', 'trouble', 'lastTrouble', 'guide', 'late', 'name', 'land', 'site', 'free', 'waiting', 'bestEvening', 'legend', 'fences', 'next'];
 export function pack() {
   const bare = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
   // Part of a day is kept too, so leaving at lunch or at closing loses nothing.
   const day = { hour: state.hour, arrived: state.arrived, nightGuests: state.nightGuests, today: state.today, sold: state.sold, closed: state.night, up: !!state.stageUp, here: crowd.list.length, over: !!state.event?.over, last: state.last && { ...state.last, notes: [] } };
   return { ...bare(state, PLAIN), day, date: state.date.toISOString(), trees: [...state.trees].map((v, i) => (v ? [i, v] : 0)).filter(Boolean),
-    lifts: state.lifts.map((l) => bare(l, ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open', 'wear', 'hold', 'slowed', 'event'])), trails: state.trails.map((t) => bare(t, ['name', 'width', 'groom', 'smooth', 'lit', 'open', 'pts', 'passes', 'feats', 'style', 'hosts'])), buildings: state.buildings.map((b) => bare(b, ['type', 'x', 'z', 'rot', 'id', 'nopath', 'cats', 'level', 'style'])), kept: state.kept, gone: state.gone, paths: state.paths.map((p) => ({ line: p.line.map((q) => q.map(Math.round)) })) };
+    lifts: state.lifts.map((l) => bare(l, ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open', 'wear', 'old', 'hold', 'slowed', 'event'])), trails: state.trails.map((t) => bare(t, ['name', 'width', 'groom', 'smooth', 'lit', 'open', 'pts', 'passes', 'feats', 'style', 'hosts', 'event'])), buildings: state.buildings.map((b) => bare(b, ['type', 'x', 'z', 'rot', 'id', 'nopath', 'cats', 'level', 'style', 'due', 'wear', 'old'])), kept: state.kept, gone: state.gone, paths: state.paths.map((p) => ({ line: p.line.map((q) => q.map(Math.round)) })) };
 }
 // Only a resort that is being played has a slot, so the one behind the menu is never written.
 export function save() {
@@ -36,27 +38,36 @@ export function save() {
 
 /** @private Settings that every resort starts from, so nothing is left over from the last one. */
 const FRESH = () => ({ kept: [], gone: [], paths: [], markup: 1, tramMarkup: 1, style: 'alpine', season: newSeason(), perks: [], trophies: [], calm: false, trouble: null, lastTrouble: 0, last: null, late: 1, event: null, guide: null, stageUp: null,
-  hour: 8.5, night: false, dayNo: 1, snowmaking: false, fresh: 3, weather: 'clear', tomorrow: 'snow', bestGuests: 0, bestProfit: 0, trees: new Uint8Array(200 * 200), lifts: [], trails: [], buildings: [], name: 'Granite Ridge', land: null, site: null, free: false, waiting: false });
+  hour: 8.5, night: false, dayNo: 1, snowmaking: false, fresh: 3, weather: 'clear', tomorrow: 'snow', bestGuests: 0, bestProfit: 0, trees: new Uint8Array(TREES), lifts: [], trails: [], buildings: [], fences: [], bestEvening: 0, legend: false, name: 'Granite Ridge', land: null, site: null, next: null, free: false, waiting: false });
 
 /** @private Raise the mountain a resort stands on, unless it is already there. */
 function raise() {
-  const key = JSON.stringify(state.land || 0);
-  if (key !== view.landKey) { setLand(state.land); generate(); buildRanges(); view.landKey = key; }
+  const key = JSON.stringify([state.land || 0, state.next || 0]);
+  if (key !== view.landKey) { setLand(state.land); setNext(state.next); generate(); buildRanges(); view.landKey = key; }
   setSite(state.site);
 }
 
 export function loadSaved(d) {
-  const trees = new Uint8Array(200 * 200);
+  const trees = new Uint8Array(TREES);
   for (const [i, v] of d.trees) trees[i] = v;
   Object.assign(state, FRESH(), { last: d.day?.last || null }, d, { date: new Date(d.date), trees, hour: 8.5, night: false });
   for (const t of state.trails) t.smooth ??= t.groom;
   for (const b of state.buildings) b.level ||= fullLevel(b.type);
+  if (state.free) state.stage = LAST;
+  // An event that has moved to a later chapter is handed back with its money.
+  state.season.booked = state.season.booked.filter((b) => { const keep = EVENTS[b.key].stage <= state.stage || b.scores.length; if (!keep) state.cash += EVENTS[b.key].cost; return keep; });
   raise(); rebuild();
 }
 
+// Buy the land next door, and raise a second peak on it.
+export const NEXT_PRICE = 4000000;
+export function openNext(kind) { state.cash -= NEXT_PRICE; state.next = { kind, seed: 1 + (Math.random() * 1e6 | 0) }; raise(); rebuild(); }
+// How much of the second peak is open: a lift and up to three runs.
+export const openedNext = () => { const there = (x) => x > HALF + 60; return Math.min(1, state.lifts.filter((l) => l.open && there(l.x1)).length) + Math.min(3, openTrails().filter((t) => there(t.line[t.line.length >> 1][0])).length); };
+
 // An empty mountain, waiting for its first lodge.
 export function loadEmpty(land, name, free) {
-  Object.assign(state, FRESH(), { slot: null, stage: free ? 3 : 0, cash: free ? 1e9 : 215000, debt: 0, reputation: 55, date: new Date('2026-12-19T12:00'), base: 28, land, name, free });
+  Object.assign(state, FRESH(), { slot: null, stage: free ? LAST : 0, cash: free ? 1e9 : 215000, debt: 0, reputation: 55, date: new Date('2026-12-19T12:00'), base: 28, land, name, free });
   raise(); rebuild();
 }
 
@@ -85,17 +96,21 @@ export function rebuild() {
   for (const b of state.buildings) b.y = heightAt(b.x, b.z);
   state.lifts.forEach(layLift);
   state.trails.forEach(measureTrail);
+  for (const t of state.trails) t.netted = fencedBy(t, ['net']) > 60;
   connect();
   drawParks(state.trails);
   refreshGround();
   const lots = state.buildings.filter((b) => b.type === 'parking');
-  const pads = state.buildings.filter((b) => b.type !== 'parking').map((b) => ({ x: b.x, z: b.z, r: BUILDINGS[b.type].r + 8 }));
+  const pads = state.buildings.filter((b) => b.type !== 'parking' && !BUILDINGS[b.type].bare).map((b) => ({ x: b.x, z: b.z, r: BUILDINGS[b.type].r + 8 }));
   const homes = chalets().map((c) => ({ x: c[0], z: c[1], r: 13 }));
   const roads = state.roads = open ? layRoads(lots, chalets()) : [];
   layPaths(chalets()); setRacks();
   view.repaint = () => paintSurface(state.trails, [...(open ? [PLAZA] : []), ...pads, ...homes, ...lots.map((b) => ({ x: b.x, z: b.z, r: 48, square: true, rot: b.rot }))], roads, state.paths);
   view.repaint();
-  view.keepClear = underLift;
+  const bare = state.buildings.filter((b) => BUILDINGS[b.type].bare);
+  for (const b of state.buildings) if (b.type === 'coaster') b.track = layTrack(b);
+  const lines = [...state.fences.map((f) => along(f.pts, 4)), ...state.buildings.filter((b) => b.track).map((b) => b.track.map((p) => [p[0], p[2]]))];
+  view.keepClear = (x, z) => underLift(x, z) || lines.some((l) => near(...l[0], x, z) < 900 && l.some((p) => near(p[0], p[1], x, z) < 5)) || bare.some((b) => near(b.x, b.z, x, z) < BUILDINGS[b.type].r + 4);
   view.glades = layGlades((x, z) => !underLift(x, z));
   plantForest(state.trees);
   showModels();
@@ -215,8 +230,10 @@ function showModels() {
   // Building shapes are cached and shared; everything else is rebuilt, so free the old copies.
   if (view.built) { view.scene.remove(view.built); view.built.traverse((m) => { if (m.geometry && !m.geometry.userData.shared) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); }); }
   const g = view.built = new T.Group();
-  for (const b of state.buildings) { const m = buildingModel(b.type, b.level, b.style); m.position.set(b.x, b.y, b.z); m.rotation.y = b.rot; m.userData.building = b; b.model = m; g.add(m); }
+  for (const b of state.buildings) { const m = buildingModel(b.type, b.level, b.style, !!b.due); m.position.set(b.x, b.y, b.z); m.rotation.y = b.rot; m.userData.building = b; b.model = m; g.add(m); }
   for (const l of state.lifts) g.add(liftModel(l));
+  for (const f of state.fences) g.add(fenceModel(f));
+  view.carts = state.buildings.filter((b) => b.track).map((b) => { const m = trackModel(b.track, 6 + b.level * 4); g.add(m); return m.userData.carts; });
   for (const [x, z, rot] of chalets()) { const m = buildingModel('chalet'); m.position.set(x, heightAt(x, z), z); m.rotation.y = rot; g.add(m); }
   const lamps = [], put = (m, dx, dz) => { const [x, z] = atBase(dx, dz); m.position.set(x, heightAt(x, z), z); m.rotation.y = PLAZA.rot; g.add(m); };
   if (!state.land || state.site) {

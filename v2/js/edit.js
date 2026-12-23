@@ -2,13 +2,14 @@
 // Everything is worth what it cost to build. Moving is free, removing pays it all back,
 // and undo puts both the mountain and the money back.
 import * as T from '../vendor/three.js';
-import { heightAt, curve, trailProfile, lerp } from './terrain.js';
-import { view, pickGround, plantForest } from './scene.js';
+import { lineAt, heightAt, curve, trailProfile, clamp, lerp } from './terrain.js';
+import { view, pickGround, plantForest, treeSpot, TREE_CELL } from './scene.js';
 import { state, save, steepest, JOIN, REACH, liftTopNear, liftsNear, onTrail } from './resort.js';
 import { sendAway } from './skiers.js';
 import { CAT, LIGHTS } from './ops.js';
 import { LIFTS, BUILDINGS, LEVELS, specOf } from './data.js';
 import { RUNS, ratingOf } from './runs.js';
+import { fencePrice, fenceProblem, fenceLength, fenceModel } from './fences.js';
 import { ribbon, ring, wipe } from './draw.js';
 import { drawPark, featPrice, featSpot, settleFeat, span } from './park.js';
 import { $, ui, money, toast, drawTray } from './ui.js';
@@ -21,11 +22,12 @@ export const lightPrice = (line) => line.length * 6 * LIGHTS.perM;
 function worth() {
   return state.lifts.reduce((n, l) => n + liftPrice(l.type, l.x0, l.z0, l.x1, l.z1), 0)
     + state.trails.reduce((n, t) => n + trailPrice(curve(t.pts), t.width, t.style) + (t.lit ? lightPrice(curve(t.pts)) : 0) + (t.feats || []).reduce((c, f) => c + featPrice(f), 0), 0)
-    + state.buildings.reduce((n, b) => n + specOf(b).cost + (b.cats || 0) * CAT.cost, 0);
+    + state.buildings.reduce((n, b) => n + specOf(b).cost + (b.cats || 0) * CAT.cost, 0)
+    + state.fences.reduce((n, f) => n + fencePrice(f), 0);
 }
 
 // ------------------------------------------------------------ undo
-const KEEP = { lifts: ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open', 'event'], trails: ['name', 'width', 'groom', 'lit', 'open', 'pts', 'feats', 'style', 'hosts'], buildings: ['type', 'x', 'z', 'rot', 'id', 'nopath', 'cats', 'level', 'style'], kept: ['pts', 'width', 'ends'], gone: ['line'] };
+const KEEP = { lifts: ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open', 'event'], trails: ['name', 'width', 'groom', 'lit', 'open', 'pts', 'feats', 'style', 'hosts', 'event'], buildings: ['type', 'x', 'z', 'rot', 'id', 'nopath', 'cats', 'level', 'style', 'due'], fences: ['type', 'pts'], kept: ['pts', 'width', 'ends'], gone: ['line'] };
 export const past = { undo: [], redo: [] };
 /** @private */
 const copy = (o, fields) => structuredClone(Object.fromEntries(fields.map((f) => [f, o[f]])));
@@ -103,8 +105,12 @@ export function drawHist() {
 // ------------------------------------------------------------ rules
 // Why a building can't stand here, or an empty string.
 export function siteProblem(type, x, z, self) {
+  if (BUILDINGS[type].site && !self && state.buildings.some((b) => b.type === type)) return 'You already have one, and there’s only ever one.';
   const r = BUILDINGS[type].r;
   if (state.buildings.some((b) => b !== self && Math.hypot(b.x - x, b.z - z) < (BUILDINGS[b.type].r + r) * (b.type === type && type === 'parking' ? 0.98 : 0.85))) return 'Too close to another building.';
+  if (BUILDINGS[type].high && heightAt(x, z) < lineAt(x) * 0.8) return 'Build this one high up, near a summit.';
+  const over = BUILDINGS[type].site && state.lifts.find((l) => { const d = clamp((x - l.x0) * l.dx + (z - l.z0) * l.dz, 0, l.len); return Math.hypot(l.x0 + l.dx * d - x, l.z0 + l.dz * d - z) < r * 0.9 + 6; });
+  if (over) return `That’s right under ${over.name}.`;
   const t = state.trails.find((q) => q.line.some((p) => Math.hypot(p[0] - x, p[1] - z) < q.width / 2 + r * 0.6));
   return t ? `That would block ${t.name}.` : '';
 }
@@ -160,6 +166,10 @@ export function makeGrips() {
         if (i < n) { const c = s.kept ? curve([q, P[i + 1]]) : s.line, m = s.kept ? [(q[0] + P[i + 1][0]) / 2, (q[1] + P[i + 1][1]) / 2] : c[c.length >> 1]; grips.push(add('plus', m[0], m[1], i + 1, 'Bend the path here')); }
       });
     }
+    if (p.kind === 'fences') p.item.pts.forEach((q, i, P) => {
+      grips.push(add(i && i < P.length - 1 ? 'dot' : 'end', q[0], q[1], i, i && i < P.length - 1 ? 'Corner' : 'End of the fence'));
+      if (P[i + 1]) grips.push(add('plus', (q[0] + P[i + 1][0]) / 2, (q[1] + P[i + 1][1]) / 2, i + 1, 'Add a corner'));
+    });
     if (p.kind === 'buildings') { const r = BUILDINGS[p.item.type].r + 7, b = p.item; grips = [add('move', b.x, b.z, 0, 'Move'), add('turn', b.x + Math.sin(b.rot) * r, b.z + Math.cos(b.rot) * r, 1, 'Turn')]; }
   }
   layer.replaceChildren(...grips.map((g) => {
@@ -242,6 +252,13 @@ function drag(p) {
     draft.pts = pts; draft.bad = inside ? 'A path can’t run through a building.' : '';
     out.add(ribbon(curve(pts), item.width, () => (draft.bad ? '#d93f12' : '#1f8a4c')));
     note = 'It will stay the way you leave it.';
+  } else if (kind === 'fences') {
+    const pts = item.pts.map((q) => q.slice());
+    if (g.kind === 'plus') pts.splice(g.i, 0, [p.x, p.z]); else pts[g.i] = [p.x, p.z];
+    draft.pts = pts; draft.bad = fenceProblem(pts); price = fencePrice({ type: item.type, pts }) - fencePrice(item);
+    note = `${Math.round(fenceLength(pts) * 3.281).toLocaleString('en-US')} ft long.`;
+    out.add(ribbon(pts, 2.4, () => (draft.bad ? '#d93f12' : '#1f8a4c')));
+    if (!draft.bad) out.add(fenceModel({ type: item.type, pts }));
   } else if (kind === 'lifts') {
     const end = String(g.i), l = { x0: item.x0, z0: item.z0, x1: item.x1, z1: item.z1 }, dx = p.x - l['x' + end], dz = p.z - l['z' + end];
     l['x' + end] = p.x; l['z' + end] = p.z;
@@ -286,6 +303,7 @@ function drop() {
   if (d.bad) { cancelDrag(); return toast(`${d.bad} It stays where it was.`); }
   finish();
   if (kind === 'paths') keepPath('bend a path', d.pts, item.width);
+  else if (kind === 'fences') change('move a fence', () => { item.pts = d.pts; });
   else if (kind === 'trails') change(`${g.kind === 'plus' ? 'bend' : 'reshape'} ${item.name}`, () => { item.pts = d.pts; });
   else if (kind === 'lifts') {
     change(`move ${item.name}`, () => { Object.assign(item, d.ends); for (const c of d.carry) c.t.pts = c.pts; });
@@ -315,19 +333,19 @@ export function removeBend() {
   if (ui.pick.kind === 'paths') { const i = ui.bend; ui.bend = null; return keepPath('straighten a path', ui.pick.item.pts.filter((_, n) => n !== i), ui.pick.item.width); }
   const { item } = ui.pick, i = ui.bend, pts = item.pts.filter((_, n) => n !== i);
   ui.bend = null;
-  change(`straighten ${item.name}`, () => { item.pts = pts; });
+  change(ui.pick.kind === 'fences' ? 'straighten a fence' : `straighten ${item.name}`, () => { item.pts = pts; });
 }
 
 // ------------------------------------------------------------ tree brush
-export const TREE_CELL = 12, TREE_ROW = 200;   // the brush paints a 12 m grid: 1 cleared, 2 planted
+// The brush paints a 12 m grid: 1 cleared, 2 planted.
 let stroke = null;
 export function strokeStart() { stroke = take(ui.kind === 'plant' ? 'plant trees' : 'clear trees'); }
 export function strokeAt(p) {
   if (!stroke) return;
   const r = ui.brush, paint = ui.kind === 'plant' ? 2 : 1;
   for (let z = p.z - r; z <= p.z + r; z += TREE_CELL / 2) for (let x = p.x - r; x <= p.x + r; x += TREE_CELL / 2) {
-    const i = Math.floor((x + 1200) / TREE_CELL), j = Math.floor((z + 1200) / TREE_CELL);
-    if (Math.hypot(x - p.x, z - p.z) <= r && i >= 0 && j >= 0 && i < TREE_ROW && j < TREE_ROW) state.trees[j * TREE_ROW + i] = paint;
+    const k = treeSpot(x, z);
+    if (k >= 0 && Math.hypot(x - p.x, z - p.z) <= r) state.trees[k] = paint;
   }
   plantForest(state.trees, [p.x - r - 12, p.z - r - 12, p.x + r + 12, p.z + r + 12]);
   view.shadowAge = 99;

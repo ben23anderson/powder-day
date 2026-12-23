@@ -1,16 +1,19 @@
 // Starts the game, runs the frame loop, and handles building, selecting, views and the camera.
 import * as T from '../vendor/three.js';
-import { land, heightAt, curve, clamp, lerp } from './terrain.js';
+import { land, EAST, heightAt, curve, clamp, lerp } from './terrain.js';
 import { view, setupScene, snapshot, buildGround, updateSky, pickGround } from './scene.js';
 import { skierMesh, skiMesh, catModel, eventModel, windows, glow } from './models.js';
+import { rideTrack } from './coaster.js';
+import { overhaul, replace, wornOut, nameOf } from './upkeep.js';
+import { fenceProblem, fenceLength, fencePrice, fenceModel, runFences, along as fenceSpots } from './fences.js';
 import { buildingModel, STYLES } from './buildings.js';
-import { state, loadResort, loadSaved, save, rebuild, openTrails, onTrail, leadsOn } from './resort.js';
+import { state, loadResort, loadSaved, save, rebuild, openNext, NEXT_PRICE, openTrails, onTrail, leadsOn } from './resort.js';
 import { ribbon, ring, wipe } from './draw.js';
 import { past, setupEdit, restHist, forget, change, undo, redo, liftPrice, trailPrice, lightPrice, siteProblem, liftProblem, trailFacts, trailRibbon, snapTop, makeGrips, placeGrips, sketchGrip, cancelDrag, dragging, removeBend, keepPath, begin, commit, strokeStart, strokeAt, strokeEnd } from './edit.js';
 import { FEATS, newFeat, drawPark, featSpot, span, studyPark } from './park.js';
 import { crowd, stepCrowd, drawCrowd, sendRider, onHill, FIG } from './skiers.js';
 import { wornTomorrow, hirePrice, openDay, stepEconomy, closeDay, nextMorning, priceMood, fairPrice, fairTram, ridePrice, tramPrice } from './economy.js';
-import { LIFTS, BUILDINGS, spec, specOf, LEVELS, RESORTS, STAGES, PLAZA } from './data.js';
+import { LIFTS, BUILDINGS, FENCES, spec, specOf, LEVELS, RESORTS, STAGES, LAST, PLAZA } from './data.js';
 import { $, ui, money, drawTop, drawSpeed, drawPanel, drawDock, drawTray, drawParkFigures, drawLegend, drawReport, lineText, priceNote, tramNote, toast } from './ui.js';
 import { atBase } from './site.js';
 import { paintLens, conditionName, patrolledText } from './lenses.js';
@@ -19,7 +22,7 @@ import { setupSound, hear, mute as muteSound, thump } from './sound.js';
 import { openHelp, resetFeel, setupHelp } from './help.js';
 import { setupMenu, listenMenu, menuActs, openMenu, drawMenu, inMenu, pickBase, store } from './menu.js';
 import { saves, newId, readSave, setThumb } from './saves.js';
-import { EVENTS, setHost, standsFor, showRun, setPlan, bookedOn, answer, SEASON, book, unbook, endSeason, held } from './events.js';
+import { EVENTS, settleHosts, filmed, onFilm, tvRuns, setHost, standsFor, showRun, setPlan, bookedOn, answer, SEASON, book, unbook, endSeason, held } from './events.js';
 import { CAT, catCount, groomPlan, nightOn, closing, dayCats, freshRuns, catFor, groomNow, dayMinutes } from './ops.js';
 
 const TRAIL_NAMES = ['Cornice', 'Backlight', 'Cold Smoke', 'Tumbleweed', 'Ptarmigan', 'Second Cup', 'Lost Glove', 'Moose Drool', 'Afterglow', 'Switchback', 'Ghost Pine', 'Last Call'];
@@ -46,10 +49,11 @@ function frame() {
   const night = updateSky(state.hour, cloud, state.weather === 'snow', clock, dt);
   windowPower = night * 2.4 + 0.02;
   windows.emissiveIntensity = windowPower;
-  glow.opacity = night * 0.36 * (nightOn() && !state.night ? 1 : 0.25);
+  glow.opacity = night * 0.36 * ((nightOn() || state.event?.night) && !state.night ? 1 : 0.25);
   drawCrowd(skiers, skis, ui.lens === 'mood');
   if (!state.night) showDayCats();
   hear(dt, cats);
+  if (!state.night && ui.speed) for (const m of view.carts || []) rideTrack(m, dt * Math.min(3, ui.speed));
   view.cars.count = Math.round(view.cars.userData.bays * clamp(onHill() / Math.max(1, view.cars.userData.bays * 7), 0, 1));
   if (view.show) view.show.userData.fans.forEach((m, i) => { m.position.y = Math.abs(Math.sin(clock * 5 + i * 1.6)) * (state.event && state.hour >= state.event.from && state.hour < state.event.to ? 0.9 : 0); });
   if (view.show?.userData.torches) {
@@ -186,7 +190,7 @@ function moveCamera(dt) {
   }
   controls.update(dt);
   const floor = heightAt(camera.position.x, camera.position.z) + 9;
-  if (Math.max(Math.abs(camera.position.x), Math.abs(camera.position.z)) < 1200 && camera.position.y < floor) camera.position.y = floor;
+  if (camera.position.x > -1200 && camera.position.x < EAST && Math.abs(camera.position.z) < 1200 && camera.position.y < floor) camera.position.y = floor;
   // Lift the view over a building instead of ending up inside it.
   const near = state.buildings.find((b) => b.model && Math.hypot(b.x - camera.position.x, b.z - camera.position.z) < BUILDINGS[b.type].r + 3);
   if (near) { const top = near.model.userData.top ??= new T.Box3().setFromObject(near.model).max.y + 5; if (camera.position.y < top) { camera.position.y = lerp(camera.position.y, top, 1 - Math.exp(-dt * 6)); camera.lookAt(controls.target); } }
@@ -195,12 +199,12 @@ function moveCamera(dt) {
 // ------------------------------------------------------------ labels
 /** @private Each label gets a few spots it could sit, so a crowded one can slide along its run or lift. */
 function makeLabels() {
-  const along = (l, t) => [lerp(l.x0, l.x1, t), lerp(l.z0, l.z1, t)], top = land.summit;
+  const along = (l, t) => [lerp(l.x0, l.x1, t), lerp(l.z0, l.z1, t)], summit = (q) => ({ text: `${q.peakName}, ${Math.round(heightAt(...q.summit) * 3.281 + 7200).toLocaleString('en-US')} ft`, cls: 'peak', spots: [q.summit], up: 34 });
   const list = [
-    { text: `${land.peakName}, ${Math.round(heightAt(top[0], top[1]) * 3.281 + 7200).toLocaleString('en-US')} ft`, cls: 'peak', spots: [top], up: 34 },
+    summit(land), ...(land.next ? [summit(land.next)] : []),
     ...state.lifts.map((l) => ({ text: l.name, cls: 'lift', kind: 'lifts', item: l, spots: [0.6, 0.42, 0.78, 0.25, 0.95].map((t) => along(l, t)), up: 26 })),
     ...state.trails.map((t) => ({ text: t.name, cls: '', kind: 'trails', item: t, spots: [0.45, 0.3, 0.62, 0.78, 0.15].map((f) => t.line[(t.line.length * f) | 0]), up: 10 })),
-    ...state.buildings.map((b) => ({ text: specOf(b).name, cls: 'place', kind: 'buildings', item: b, spots: [[b.x, b.z]], up: b.type === 'parking' ? 8 : b.type === 'hotel' ? 34 : 22 }))
+    ...state.buildings.filter((b) => !BUILDINGS[b.type].bare).map((b) => ({ text: `${specOf(b).name}${BUILDINGS[b.type].site && (b.level < 3 || b.due) ? ', going up' : ''}`, cls: 'place', kind: 'buildings', item: b, spots: [[b.x, b.z]], up: b.type === 'parking' ? 8 : b.type === 'hotel' ? 34 : 22 }))
   ].filter((q) => ui.labels === 'all' || (ui.labels === 'lifts' && (q.cls === 'lift' || q.cls === 'peak')));
   $('labels').replaceChildren(...list.map((q) => {
     const d = document.createElement('div');
@@ -267,6 +271,11 @@ function placeLabels() {
   }
 }
 
+/** @private The runs a camera can see, and those a televised event would use: blue where they're on film, red where not. */
+function filmLines(group, cam, cams = state.buildings.filter((b) => b.type === 'camera')) {
+  const wanted = tvRuns(), reach = specOf(cam).reach;
+  for (const t of openTrails()) if (wanted.includes(t) || t.line.some((p) => Math.hypot(p[0] - cam.x, p[1] - cam.z) < reach)) { const seen = filmed(t, cams); group.add(ribbon(t.line, 7, (i) => (seen[i] ? '#2477c9' : '#d93a2b'))); }
+}
 /** @private What is selected, and the coloured runs of the trail map. */
 function drawRibbons() {
   view.ribbons ||= new T.Group();
@@ -275,7 +284,9 @@ function drawRibbons() {
   if (p?.kind === 'trails') view.ribbons.add(ribbon(p.item.line, p.item.width * 0.5, () => mark));
   if (p?.kind === 'paths') view.ribbons.add(ribbon(p.item.line, p.item.width, () => mark));
   if (p?.kind === 'lifts') view.ribbons.add(ribbon(curve([[p.item.x0, p.item.z0], [p.item.x1, p.item.z1]]), 9, () => mark));
+  if (p?.kind === 'fences') view.ribbons.add(ribbon(fenceSpots(p.item.pts, 6), 3, () => mark));
   if (p?.kind === 'buildings' && ui.tool === 'look') view.ribbons.add(ribbon(ring(p.item, BUILDINGS[p.item.type].r), 3, () => mark));
+  if (p?.kind === 'buildings' && p.item.type === 'camera') filmLines(view.ribbons, p.item);
   if (p?.kind === 'buildings' && specOf(p.item).reach) view.ribbons.add(ribbon(ring(p.item, specOf(p.item).reach), 5, () => mark));
   if (ui.park && ui.feat == null) view.ribbons.add(ribbon(ui.park.line, 1.5, () => mark));
   if (ui.lens === 'map') for (const t of state.trails) view.ribbons.add(ribbon(t.line, 9, () => (t.open && !t.dead ? LEVELS[t.level].color : '#d93f12')));
@@ -310,8 +321,8 @@ function setTool(tool) {
   if (tool !== 'look') document.body.classList.remove('panel');
   drawDock(); drawSketch(); drawRibbons();
 }
-/** @private */
-const siting = () => ui.tool === 'building';
+/** @private Placing a building, or drawing something from point to point. */
+const siting = () => ui.tool === 'building' && ui.group !== 'fence', lining = () => ['lift', 'trail'].includes(ui.tool) || (ui.tool === 'building' && ui.group === 'fence');
 
 /** @private Select a building, lift or trail, or clear the selection. */
 function pick(kind, item) { ui.pick = item ? { kind, item } : null; ui.bend = null; if (item) document.body.classList.remove('panel'); drawTray(); drawRibbons(); makeGrips(); }
@@ -360,8 +371,8 @@ function plan() {
   if (siting()) {
     const d = spec(ui.kind, 1), p = pts[0];
     if (!p) return { text: 'Tap the ground to place it. The site is graded level for you.' };
-    const why = siteProblem(ui.kind, p.x, p.z) || (d.cost > state.cash ? `It costs ${money(d.cost)}, more than you have.` : '');
-    return { cost: d.cost, bad: !!why, ok: `Build for ${money(d.cost)}`, text: why || 'Drag it, or tap a new spot. You can move it for free and upgrade it later.' };
+    const why = (d.stage > state.stage && `That unlocks at ${STAGES[d.stage].name}.`) || siteProblem(ui.kind, p.x, p.z) || (d.cost > state.cash ? `It costs ${money(d.cost)}, more than you have.` : '');
+    return { cost: d.cost, bad: !!why, ok: `${d.site ? 'Start' : 'Build'} for ${money(d.cost)}`, text: why || (d.site ? `${money(BUILDINGS[ui.kind].cost)} over three stages. The foundations cost ${money(d.cost)}.` : ui.kind === 'camera' ? filmText(p) : d.cheer ? 'Drag it, or tap a new spot. Put it where guests walk.' : 'Drag it, or tap a new spot. You can move it for free and upgrade it later.') };
   }
   if (ui.tool === 'lift') {
     if (!all.length) return { text: 'Tap where the lift loads, then where it unloads.' };
@@ -370,14 +381,28 @@ function plan() {
     const lost = onTrail(top.x, top.z) ? '' : ' No run passes the top yet, so cut one from there.';
     return { cost, bad: !!bad || cost > state.cash, ok: pts.length === 2 ? `Build for ${money(cost)}` : '', text: bad || `${Math.round(Math.hypot(a.x - b.x, a.z - b.z) * 3.281).toLocaleString('en-US')} ft long, ${Math.round(Math.abs(heightAt(a.x, a.z) - heightAt(b.x, b.z)) * 3.281)} ft of vertical. ${money(cost)}.${poor(cost)}${lost}` };
   }
+  if (ui.tool === 'building') {
+    if (all.length < 2) return { text: all.length ? 'Tap where the fence turns or ends.' : 'Tap where the fence starts.' };
+    const f = { type: ui.kind, pts: all.map((p) => [p.x, p.z]) }, cost = fencePrice(f), bad = fenceProblem(f.pts);
+    return { cost, bad: !!bad || cost > state.cash, ok: pts.length > 1 ? `Build for ${money(cost)}` : '', text: bad || `${Math.round(fenceLength(f.pts) * 3.281).toLocaleString('en-US')} ft of ${FENCES[ui.kind].name.toLowerCase()}. Keep tapping to go on.${poor(cost)}` };
+  }
   if (!all.length) return { text: 'Start at the top of a lift, then tap your way down.' };
   if (all.length < 2) return { text: 'Keep tapping downhill. Finish near a lift or another trail.' };
   const f = sketch.facts = trailFacts(all.map((p) => [p.x, p.z]), ui.kind, null, ui.run);
   return { cost: f.price, bad: !!f.bad || f.price > state.cash, ok: pts.length > 1 ? `Cut it for ${money(f.price)}` : '', text: f.bad || `${f.text} ${money(f.price)}.${poor(f.price)}` };
 }
 
+/** @private The cameras there are, plus one at a spot. */
+const withCam = (p) => [...state.buildings.filter((b) => b.type === 'camera'), { type: 'camera', level: 1, x: p.x, z: p.z }];
+/** @private What a run would have on film with a camera here. */
+function filmText(p) {
+  const near = [...new Set([...tvRuns(), ...openTrails()])].map((t) => [t, onFilm(t, withCam(p)), onFilm(t)]).filter(([, now, was]) => now > was).slice(0, 2);
+  return near.length ? `${near.map(([t, now]) => `${t.name} would be ${now}% on camera`).join(', ')}.` : 'This adds nothing new to film. Move it closer to a run.';
+}
 /** @private The way to turn a stand at a spot so it looks onto the nearest run. */
 function facing(p) {
+  // A coaster's track climbs the hill behind it, so it backs onto the slope.
+  if (ui.kind === 'coaster') return Math.atan2(heightAt(p.x - 60, p.z) - heightAt(p.x + 60, p.z), heightAt(p.x, p.z - 60) - heightAt(p.x, p.z + 60));
   let best = [0, 1], bd = 160;
   for (const t of openTrails()) for (const q of t.line) { const d = Math.hypot(q[0] - p.x, q[1] - p.z); if (d < bd) { bd = d; best = [q[0] - p.x, q[1] - p.z]; } }
   return Math.atan2(...best);
@@ -386,14 +411,14 @@ function facing(p) {
 function drawSketch() {
   wipe(sketch.group);
   if (sketch.tag) { sketch.tag.el.remove(); sketch.tag = null; }
-  sketchGrip.pts = ['lift', 'trail'].includes(ui.tool) && sketch.pts.length ? sketch.pts : null;
+  sketchGrip.pts = lining() && sketch.pts.length ? sketch.pts : null;
   if (!dragging()) makeGrips();
   if (['look', 'views', 'trees', 'park'].includes(ui.tool)) return drawTray();
   const tip = { ...plan(), placing: !siting() && sketch.pts.length > 0 }, all = sketch.hover ? [...sketch.pts, sketch.hover] : sketch.pts;
   sketch.tip = tip;
   if (siting() && sketch.pts.length) {
     const p = sketch.pts[0];
-    if (ui.kind === 'stands' && !sketch.turned) sketch.rot = facing(p);
+    if ((ui.kind === 'stands' || ui.kind === 'coaster' || ['end', 'any'].includes(BUILDINGS[ui.kind].kit)) && !sketch.turned) sketch.rot = facing(p);
     const m = buildingModel(ui.kind, 1, state.style);
     m.position.set(p.x, heightAt(p.x, p.z), p.z); m.rotation.y = sketch.rot;
     const el = document.createElement('div');
@@ -401,7 +426,11 @@ function drawSketch() {
     $('labels').append(el);
     sketch.tag = { el, at: 0, w: el.offsetWidth, spots: [new T.Vector3(p.x, heightAt(p.x, p.z) + 24, p.z)] };
     sketch.group.add(m, ribbon(ring(p, BUILDINGS[ui.kind].r), 3, () => (tip.bad ? '#d93f12' : '#1f8a4c')));
+    if (ui.kind === 'camera') filmLines(sketch.group, { type: 'camera', level: 1, x: p.x, z: p.z }, withCam(p));
     if (spec(ui.kind, 1).reach) sketch.group.add(ribbon(ring(p, spec(ui.kind, 1).reach), 5, () => '#ff7a45'));
+  } else if (all.length > 1 && ui.tool === 'building') {
+    const f = { type: ui.kind, pts: all.map((p) => [p.x, p.z]) };
+    sketch.group.add(fenceModel(f), ribbon(fenceSpots(f.pts, 6), 2.4, () => (tip.bad ? '#d93f12' : '#1f8a4c')));
   } else if (all.length > 1) {
     sketch.group.add(ui.tool === 'lift' ? ribbon(curve(all.slice(0, 2).map((p) => [p.x, p.z])), 5, () => '#123f36') : trailRibbon(sketch.facts, ui.kind));
   }
@@ -413,17 +442,20 @@ function confirmBuild() {
   sketch.hover = null;
   const p = sketch.pts, tip = plan();
   if (tip.bad || !tip.ok) return;
-  const kind = { building: 'buildings', lift: 'lifts', trail: 'trails' }[ui.tool], names = { lift: LIFT_NAMES, trail: TRAIL_NAMES }[ui.tool];
-  const what = names ? names.find((n) => !state[kind].some((q) => q.name === n)) || `${names[0]} ${state[kind].length}` : spec(ui.kind, 1).name;
+  const fence = ui.tool === 'building' && !siting(), kind = fence ? 'fences' : { building: 'buildings', lift: 'lifts', trail: 'trails' }[ui.tool], names = { lift: LIFT_NAMES, trail: TRAIL_NAMES }[ui.tool];
+  const what = names ? names.find((n) => !state[kind].some((q) => q.name === n)) || `${names[0]} ${state[kind].length}` : fence ? FENCES[ui.kind].name : spec(ui.kind, 1).name;
   let made;
-  if (ui.tool === 'building') made = { type: ui.kind, level: 1, style: state.style, x: p[0].x, z: p[0].z, rot: sketch.rot };
+  if (fence) made = { type: ui.kind, pts: p.map((q) => [Math.round(q.x * 10) / 10, Math.round(q.z * 10) / 10]) };
+  else if (ui.tool === 'building') made = { type: ui.kind, level: 1, style: state.style, x: p[0].x, z: p[0].z, rot: sketch.rot, ...(BUILDINGS[ui.kind].site ? { due: BUILDINGS[ui.kind].days } : {}) };
   else if (ui.tool === 'lift') {
     const [a, b] = p, up = heightAt(a.x, a.z) < heightAt(b.x, b.z), lo = up ? a : b, hi = up ? b : a;
     made = { name: what, type: ui.kind, x0: lo.x, z0: lo.z, x1: hi.x, z1: hi.z, open: true };
   } else made = { name: what, width: ui.kind, style: ui.run, groom: true, smooth: !ui.run, open: true, pts: p.map((q) => [q.x, q.z]) };
   change(`build ${what}`, () => state[kind].push(made)); thump();
+  // Fences and decorations usually come in numbers, so the tool stays out for the next one.
+  if (fence || BUILDINGS[made.type]?.cheer || made.type === 'camera') { const { kind: k, group } = ui; sketch.pts = []; ui.kind = k; ui.group = group; if (!fence) sketch.pts = [freeSpot({ x: made.x + 14, z: made.z })]; drawSketch(); return toast(`${what} is up. Place another, or press Done.`); }
   setTool('look'); pick(kind, made);
-  toast(made.type === 'shed' ? 'The shed is ready. Now buy it a snowcat.' : `${what} is open.`);
+  toast(made.due ? `Work on the ${what.toLowerCase()} has started.` : made.type === 'shed' ? 'The shed is ready. Now buy it a snowcat.' : `${what} is open.`);
 }
 
 /** @private What a tap landed on: a label, then a building, a lift, a run. Reach is generous for thumbs. */
@@ -441,6 +473,8 @@ function hit(cx, cy) {
   for (const l of state.lifts) if (l.rope.some((p) => away(...p) < 14)) return ['lifts', l];
   const p = pickGround(cx, cy);
   if (!p) return [];
+  const fence = state.fences.find((f) => fenceSpots(f.pts).some((c) => Math.hypot(c[0] - p.x, c[1] - p.z) < 4));
+  if (fence) return ['fences', fence];
   const path = state.paths.find((q) => q.line.some((c, i) => i && Math.hypot((c[0] + q.line[i - 1][0]) / 2 - p.x, (c[1] + q.line[i - 1][1]) / 2 - p.z) < q.width / 2 + 3.5));
   if (path) return ['paths', path];
   const lot = state.buildings.find((b) => Math.hypot(b.x - p.x, b.z - p.z) < BUILDINGS[b.type].r);
@@ -487,7 +521,7 @@ function listen() {
   for (const t of ['pointerup', 'pointercancel']) addEventListener(t, (e) => { if (drag && e.pointerId === drag.id) { drag = null; view.controls.enabled = true; } });
   view.controls.started = () => { goal.on = false; ui.moved = (ui.moved || 0) + 1; };
   canvas.addEventListener('pointermove', (e) => {
-    if (!['lift', 'trail'].includes(ui.tool) || e.pointerType === 'touch' || e.buttons || performance.now() - lastHover < 60) return;
+    if (!lining() || e.pointerType === 'touch' || e.buttons || performance.now() - lastHover < 60) return;
     if (ui.tool === 'lift' && sketch.pts.length === 2) return;
     lastHover = performance.now();
     const p = pickGround(e.clientX, e.clientY);
@@ -518,7 +552,7 @@ function listen() {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); return e.shiftKey ? act.redo() : act.undo(); }
     if (e.key === 'Escape') { if (ui.tool === 'look' && !ui.pick) openMenu(); else act.cancel(); }
     if (e.key === 'Enter' && ['lift', 'trail', 'building'].includes(ui.tool) && document.activeElement === document.body) confirmBuild();
-    if (e.key === 'Backspace') { if (ui.bend != null) removeBend(); else if (['lift', 'trail'].includes(ui.tool)) act.back(); }
+    if (e.key === 'Backspace') { if (ui.bend != null) removeBend(); else if (lining()) act.back(); }
     if (e.key === ' ' && document.activeElement === document.body) { e.preventDefault(); act.speed(ui.speed ? 0 : 1); }
   });
   addEventListener('keydown', (e) => { if (e.key === 'Home' && !$('help').open && !inMenu()) act.camera('front'); });
@@ -538,6 +572,27 @@ function listen() {
   $('panelBtn').addEventListener('click', () => { setTool('look'); document.body.classList.toggle('panel'); });
 }
 
+/** @private Where cameras could go so all of a run is on film: from the top, each one as far down as it can be without a gap. */
+function filmPlan(t) {
+  const made = [], reach = spec('camera', 1).reach, last = t.line.length - 1, there = state.buildings.filter((b) => b.type === 'camera');
+  for (let n = 0; n < 30; n++) {
+    const seen = filmed(t, [...there, ...made]), gap = seen.indexOf(false);
+    if (gap < 0) break;
+    let best = null, most = 0;
+    for (let i = gap; i <= last && i < gap + reach / 5; i += 2) for (const s of [-1, 1]) for (const out of [9, 18, 30]) {
+      const a = t.line[Math.max(0, i - 1)], b = t.line[Math.min(last, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, w = t.width / 2 + out, x = t.line[i][0] + (b[1] - a[1]) / l * w * s, z = t.line[i][1] - (b[0] - a[0]) / l * w * s;
+      if (Math.hypot(x - t.line[gap][0], z - t.line[gap][1]) >= reach || made.some((q) => Math.hypot(q.x - x, q.z - z) < 12)) continue;
+      let to = gap;
+      while (to <= last && (seen[to] || Math.hypot(x - t.line[to][0], z - t.line[to][1]) < reach)) to++;
+      if (to > most && !siteProblem('camera', x, z) && !state.lifts.some((q) => Math.hypot(q.x0 - x, q.z0 - z) < 22 || Math.hypot(q.x1 - x, q.z1 - z) < 22)) { most = to; best = { type: 'camera', level: 1, style: state.style, x, z, rot: Math.atan2(t.line[i][0] - x, t.line[i][1] - z) }; }
+    }
+    if (!best) break;
+    made.push(best);
+  }
+  return made;
+}
+/** @private After an overhaul, show the money and the new state everywhere. */
+function cared(text) { save(); drawTop(); drawPanel(); drawTray(); toast(text); }
 const act = {
   help: openHelp, resetFeel, ...menuActs,
   // Fold the side panel away on a wide screen, or bring it back.
@@ -584,9 +639,11 @@ const act = {
   kind(v) {
     ui.kind = ui.tool === 'trail' ? +v : v;
     sketch.turned = false;
-    // Stands start by the finish of the run fans will come to see.
-    const run = v === 'stands' && showRun();
-    if (run) { const [x, z] = run.line[Math.max(0, run.line.length - 9)]; sketch.pts = [freeSpot({ x, z })]; lookAt(x, z, 420); }
+    // Event gear starts by the run fans will come to see: at its top or by its finish.
+    const d = BUILDINGS[v], run = (v === 'stands' || d?.kit) && showRun();
+    if (run) { const [x, z] = d.kit === 'top' ? run.line[0] : run.line[Math.max(0, run.line.length - 9)]; sketch.pts = [freeSpot({ x, z })]; lookAt(x, z, 420); }
+    if (d?.high) { const [x, z] = land.summit; sketch.pts = [freeSpot({ x, z })]; lookAt(sketch.pts[0].x, sketch.pts[0].z, 420); }
+    if (siting() && !sketch.pts.length) { const f = freeArea(), p = pickGround(f.right / 2, (f.top + f.h * 0.55) / 2); if (p) sketch.pts = [freeSpot(p)]; }
     if (siting() && sketch.pts.length && siteProblem(v, sketch.pts[0].x, sketch.pts[0].z)) sketch.pts = [freeSpot(sketch.pts[0])];
     drawSketch();
   },
@@ -596,7 +653,7 @@ const act = {
     if (ui.tool === 'lift') act.kind(to); else act.upgrade(to);
   },
   brush(v) { ui.brush = +v; drawTray(); },
-  undo() { if (state.night) return; if (['lift', 'trail'].includes(ui.tool) && sketch.pts.length) return act.back(); undo(); },
+  undo() { if (state.night) return; if (lining() && sketch.pts.length) return act.back(); undo(); },
   redo() { if (!state.night) redo(); },
   removeBend,
   // Go to whatever a guest was talking about. From the evening report, that opens the next morning first.
@@ -637,7 +694,12 @@ const act = {
     save(); drawTray(); drawPanel(); if (state.night) drawReport();
     toast(l.event ? `${l.name} is for the event only while it’s on.` : `${l.name} is open to guests all day.`);
   },
-  group(v) { ui.group = v; act.kind(Object.keys(BUILDINGS).find((k) => BUILDINGS[k].group === v)); },
+  group(v) {
+    if (lining() || v === 'fence') sketch.pts = [];
+    ui.group = v;
+    const all = Object.keys(BUILDINGS).filter((k) => BUILDINGS[k].group === v);
+    act.kind(v === 'fence' ? 'rope' : all.find((k) => (BUILDINGS[k].stage || 0) <= state.stage && !(BUILDINGS[k].site && state.buildings.some((b) => b.type === k))) || all[0]);
+  },
   // Raise or lower a building's level. You pay, or get back, only the difference.
   level(v) {
     const b = ui.pick.item, to = spec(b.type, +v), price = to.cost - specOf(b).cost;
@@ -645,6 +707,58 @@ const act = {
     if ((b.cats || 0) > to.bays) return toast(`That only has room for ${to.bays} snowcats. Sell one first.`);
     change(`change the ${specOf(b).name.toLowerCase()} to a ${to.name.toLowerCase()}`, () => { b.level = +v; });
   },
+  // Buying the land next door. The mountain takes a moment to raise, so say so first.
+  async expand() {
+    if (state.night) return toast('Wait for morning to buy land.');
+    if (NEXT_PRICE > state.cash) return toast(`That costs ${money(NEXT_PRICE)}, more than you have.`);
+    if (state.next || ui.raising) return;
+    ui.raising = true; toast('Opening the land next door…');
+    await new Promise((r) => setTimeout(r, 120));
+    pick(); openNext(ui.peak || 'bowl'); forget(); ui.raising = false;
+    makeLabels(); save(); drawTop(); drawPanel(); act.camera('next');
+    toast(`${land.next.peakName} is yours. Build a lift there, and a parking lot or a run to reach it.`);
+  },
+  peakKind(v) { ui.peak = v; drawPanel(); },
+  // Landmarks: go and place one, or pay for the next stage of one.
+  landmark(v) { if (state.night) return toast('Wait for morning to build.'); act.tool('building'); ui.group = 'landmark'; act.kind(v); },
+  fund(v) {
+    const b = v === undefined ? ui.pick.item : state.buildings[v], price = spec(b.type, b.level + 1).cost - spec(b.type, b.level).cost, name = BUILDINGS[b.type].name.toLowerCase();
+    if (price > state.cash) return toast(`That costs ${money(price)}, more than you have.`);
+    change(`build more of the ${name}`, () => { b.level++; b.due = BUILDINGS[b.type].days; }); thump();
+    if (state.night) { state.last.raised = state.last.raised.filter((k) => k !== b.type); drawReport(); }
+    toast(`The next stage of the ${name} is under way.`);
+  },
+  // Putting worn things right, one at a time or all together.
+  overhaul() { const q = ui.pick.item; overhaul(q); cared(`${nameOf(q)} is as good as it gets for its age.`); },
+  replace() { const q = ui.pick.item; replace(q); cared(`${nameOf(q)} is brand new.`); },
+  overhaulAll() { const all = wornOut(); all.forEach(overhaul); cared(`${all.length > 1 ? `All ${all.length} are` : 'It is'} back in good shape.`); },
+  fenceKind(v) { change('change a fence', () => { ui.pick.item.type = v; }); },
+  // Barriers down both sides of an event run's last stretch.
+  fenceRun(v) {
+    if (state.night) return toast('Wait for morning to build.');
+    const t = state.trails[v], made = runFences(t), price = made.reduce((n, f) => n + fencePrice(f), 0);
+    if (ui.event) settleHosts(ui.event, t);
+    if (!made.length) return toast(`There’s no clear ground beside the finish of ${t.name}.`);
+    if (price > state.cash) return toast(`That costs ${money(price)}, more than you have.`);
+    change(`fence ${t.name}`, () => state.fences.push(...made)); act.look(v, 'trails');
+    toast(`Barriers are up beside ${t.name} for ${money(price)}.`);
+  },
+  // Cameras down a whole run: each goes where it films the most of what is still missing.
+  filmRun(v) {
+    if (state.night) return toast('Wait for morning to build.');
+    const t = state.trails[v], made = filmPlan(t), price = made.length * spec('camera', 1).cost;
+    if (ui.event) settleHosts(ui.event, t);
+    if (onFilm(t, [...state.buildings.filter((b) => b.type === 'camera'), ...made]) < 100) return toast(`There isn’t clear ground for cameras all the way down ${t.name}. Place some yourself, or move what’s beside it.`);
+    if (price > state.cash) return toast(`That costs ${money(price)}, more than you have.`);
+    change(`film ${t.name}`, () => state.buildings.push(...made)); act.look(v, 'trails');
+    toast(`${made.length} camera${made.length > 1 ? 's' : ''} up beside ${t.name} for ${money(price)}.`);
+  },
+  training() {
+    const t = ui.pick.item;
+    t.event = !t.event; save(); drawTray();
+    toast(t.event ? `${t.name} is for athletes only while the event is on.` : `${t.name} is open to guests all day.`);
+  },
+  nights(v) { const b = bookedOn(state.season.day + 1); b.nights ||= []; b.nights[+v] = !b.nights[+v]; save(); drawReport(); },
   styles() { ui.styles = !ui.styles; drawTray(); },
   style(v) { const b = ui.pick.item; change(`restyle the ${specOf(b).name.toLowerCase()}`, () => { b.style = v; }); },
   styleAll() {
@@ -663,7 +777,7 @@ const act = {
     change(lift ? `change ${item.name} to a ${LIFTS[v].name.toLowerCase()}` : `change the width of ${item.name}`, () => { if (lift) item.type = v; else item.width = +v; });
   },
   remove() {
-    const { kind, item } = ui.pick, was = state.cash, name = item.name || specOf(item).name;
+    const { kind, item } = ui.pick, was = state.cash, name = item.name || (kind === 'fences' ? FENCES[item.type] : specOf(item)).name;
     change(`remove ${name}`, () => state[kind].splice(state[kind].indexOf(item), 1));
     toast(`${name} is gone. You got ${money(state.cash - was)} back.`);
   },
@@ -698,7 +812,7 @@ const act = {
   },
   lens(v) { ui.lens = v || null; paintLens(ui.lens); drawLegend(); drawRibbons(); labelNumbers(); if (v && innerWidth <= 860) setTool('look'); else drawTray(); },
   labels(v) { ui.labels = v; makeLabels(); drawTray(); },
-  camera(v) { const s = land.summit; ({ front: () => flyTo(20, 120, 1500, 0.34, 0), above: () => flyTo(20, 60, 60, 26, 0), village: () => flyTo(PLAZA.x, PLAZA.z, 250, 0.45, -0.4, PLAZA.rot), summit: () => flyTo(s[0], s[1] + 60, 380, 0.4, 0.5) })[v](); },
+  camera(v) { const s = land.summit; ({ next: () => flyTo(1720, -60, 1650, 0.42, 0), front: () => flyTo(20, 120, 1500, 0.34, 0), above: () => flyTo(20, 60, 60, 26, 0), village: () => flyTo(PLAZA.x, PLAZA.z, 250, 0.45, -0.4, PLAZA.rot), summit: () => flyTo(s[0], s[1] + 60, 380, 0.4, 0.5) })[v](); },
   look(v, k) { const q = state[k][v]; if (ui.tool !== 'look') setTool('look'); pick(k, q); if (k === 'buildings') lookAt(q.x, q.z, 210); else if (k === 'lifts') lookAt(q.x0 * 0.68 + q.x1 * 0.32, q.z0 * 0.68 + q.z1 * 0.32, Math.max(200, q.len * 1.9));   // low on the lift, so its card doesn't cover the bottom station
     else { const p = q.line[(q.line.length / 2) | 0]; lookAt(p[0], p[1], Math.max(380, q.length * 0.8)); } },
   toggle(v, k) { state[k][v].open = !state[k][v].open; drawRibbons(); drawPanel(); },
@@ -749,6 +863,7 @@ const act = {
     }
     $('report').hidden = true; document.body.classList.remove('night');
     parkCats();
+    if (state.buildings.some((b) => BUILDINGS[b.type].site)) forget();      // the builders' night can’t be undone
     nextMorning(); reshape(); save(); drawTop(); drawPanel();
   }
 };
@@ -758,7 +873,7 @@ function start(what, own = {}) {
   const id = what === 'saved' ? state.slot || ui.last || saves()[0]?.id : typeof what === 'string' ? what : null, d = id && readSave(id);
   if (typeof what === 'string' && !d) return toast('That resort can’t be read.');
   parkCats(); ui.pick = null; ui.lens = null; forget(); paintLens(null); drawLegend(); $('report').hidden = true;
-  if (d) loadSaved(d); else if (what !== undefined) { loadResort(what); Object.assign(state, { name: ['Granite Ridge', 'Season four', 'Season ten'][what] }, own.free ? { ...own, stage: 3, cash: 1e9 } : own); } else Object.assign(state, { waiting: true, guide: { step: 0, trails: 0, own: true } });
+  if (d) loadSaved(d); else if (what !== undefined) { loadResort(what); Object.assign(state, { name: ['Granite Ridge', 'Season four', 'Season ten'][what] }, own.free ? { ...own, stage: LAST, cash: 1e9 } : own); } else Object.assign(state, { waiting: true, guide: { step: 0, trails: 0, own: true } });
   state.slot = id || newId(); ui.last = null; ui.menu = null;
   document.body.classList.remove('intro', 'panel', 'night');
   if (state.waiting) openDay(); else if (d?.day) resume(d.day); else { openDay(); warmUp(); }
@@ -781,7 +896,7 @@ function resume(day) {
   const v = state.event;
   state.hour = day.hour;
   if (v && day.over) Object.assign(v, { over: true, to: day.hour, sent: v.field });
-  else if (v) v.sent = clamp(Math.ceil((day.hour - v.e.from) / (v.e.to - v.e.from - 0.6) * v.field), 0, v.field);
+  else if (v) v.sent = clamp(Math.ceil((day.hour - v.start) / (v.stop - v.start - 0.6) * v.field), 0, v.field);
   if (v?.b.calls?.[v.leg]?.at > day.hour) v.b.calls.length = v.leg;
   for (let i = 0; i < 2000; i++) { if (i < 1200) crowd.due += day.here / 1200; stepCrowd(0.09, priceMood()); }
   Object.assign(state, { arrived: day.arrived, nightGuests: day.nightGuests, sold: day.sold, today: { ...state.today, ...day.today } });

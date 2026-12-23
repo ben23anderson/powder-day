@@ -145,7 +145,7 @@ export function liftModel(lift) {
 }
 
 export const JACKET_COLORS = JACKETS.map((c) => new T.Color(c));
-export const FLEET = 1400;           // most skier figures drawn at once
+export const FLEET = 1800;           // most skier figures drawn at once
 
 // Skiers are drawn about twice life size so you can read them from across the valley. Colours are set as they are drawn.
 export function skierMesh() {
@@ -237,6 +237,7 @@ export function eventModel(v, plaza, stands) {
     }
     if (v.kind === 'park' && t.feats.length && !stands.length) { const top = t.feats.reduce((a, b) => (b.hard > a.hard ? b : a)), i = Math.max(1, t.dist.findIndex((d) => d > top.at + 12)); add(stand(...spot(i, 1), 80)); }
   }
+  if (v.night) g.add(floodlights(t));
   if (v.kind === 'torch') {
     g.userData.torches = Array.from({ length: v.field }, () => { const m = new T.Mesh(new T.ConeGeometry(1.1, 3.8, 6), new T.MeshBasicMaterial({ color: '#ffc44d', toneMapped: false })), halo = new T.Mesh(new T.SphereGeometry(4, 10, 8), new T.MeshBasicMaterial({ color: '#ff8a2a', transparent: true, opacity: 0.4, depthWrite: false, toneMapped: false })); m.add(halo); m.visible = false; g.add(m); return m; });
   }

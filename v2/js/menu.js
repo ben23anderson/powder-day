@@ -6,7 +6,7 @@ import { land, KINDS } from './terrain.js';
 import { saves, newId, readSave, writeSave, setThumb, renameSave, deleteSave, copySave, parseSave, plain } from './saves.js';
 import { baseProblem, foundVillage, suggestBase, offers, vertical } from './site.js';
 import { ribbon, ring, wipe } from './draw.js';
-import { STAGES, PLAZA } from './data.js';
+import { STAGES, LAST, PLAZA } from './data.js';
 import * as T from '../vendor/three.js';
 
 const NAMES = ['Lodgepole Basin', 'Silver Fork', 'Tamarack', 'Blue Heron Mountain', 'Copper Hollow', 'Northwind', 'Larkspur', 'Timber Creek', 'Eagle Notch', 'Snowbell', 'Fox Meadow', 'Highline', 'Juniper Pass', 'Stillwater', 'Aspen Fork', 'Cold Spring'];
@@ -156,7 +156,7 @@ export const menuActs = {
   choose() {
     if (!draft.spot || facts.startsWith('Shaping')) return toast('The mountain is still taking shape.');
     ui.menu = null; state.name = draft.name; state.free = draft.free;
-    if (draft.free) Object.assign(state, { stage: 3, cash: 1e9 }); else Object.assign(state, { stage: 0, cash: 215000 });
+    if (draft.free) Object.assign(state, { stage: LAST, cash: 1e9 }); else Object.assign(state, { stage: 0, cash: 215000 });
     document.body.classList.replace('intro', 'picking');
     tryBase(...draft.spot); faceBase(1150);
     $('picker').hidden = false;

@@ -1,6 +1,7 @@
 // Building shapes: every type at each of its levels, in five styles. Fronts face +z.
 import * as T from '../vendor/three.js';
 import { BUILDINGS } from './data.js';
+import { moreShells } from './shells.js';
 import { SNOW, TIMBER, DARK, STONE, PLASTER, STEEL, GLASS, solid, windows, part, box, prism } from './models.js';
 
 // `wall` replaces a building's usual colour. `pitch` is the roof's rise for its span; without one the roof is flat.
@@ -66,6 +67,11 @@ const firePit = (o, x, z) => o.body.push(box(3.4, 0.9, 3.4, STONE, x, 0, z, 0.5)
 /** @private A bar on posts for skis to lean against. */
 function rail(o, x, z, long) { o.body.push(box(long, 0.35, 0.35, TIMBER, x, 2, z)); for (const s of [-0.48, 0, 0.48]) o.body.push(box(0.35, 2.2, 0.35, TIMBER, x + long * s, 0, z)); }
 
+/** @private A tower crane, so a building site shows from across the valley. */
+function crane(o, r) {
+  const x = -r * 0.75, z = -r * 0.5, h = 34 + r * 0.3, c = '#f3b51b';
+  o.body.push(box(1.6, h, 1.6, c, x, 0, z), box(r * 1.7, 1.2, 1.2, c, x + r * 0.55, h, z), box(3.4, 3, 2.6, '#59656e', x - r * 0.24, h - 1.6, z), box(2, 2.6, 2, GLASS, x, h - 3, z + 1.6), box(0.2, h * 0.45, 0.2, '#22292e', x + r * 1.1, h * 0.55, z), box(3, 1.4, 3, '#8f989d', x + r * 1.1, h * 0.5, z));
+}
 const SIDE = Math.PI / 2, RED = '#a83c2b';
 // Each shell gets the shape so far and the building's level.
 const SHELLS = {
@@ -154,15 +160,18 @@ const SHELLS = {
     for (let x = -40; x <= 40; x += 16) for (const z of [-28, -15, -2]) o.body.push(box(0.9, 4.6, 0.9, '#7b858b', x, 0, z));
   }
 };
+Object.assign(SHELLS, moreShells({ wing, roof, gable, chimney, terrace, firePit, style: () => look }));
 const JOLLY = ['#e8481c', '#1467c8', '#f3b51b', '#1e9e6a', '#d2246a', '#f2f4f5'], BAYS = [2, 3, 5];
 
 const cache = {};
-export function buildingModel(type, level = 2, style = 'alpine') {
-  const key = `${type} ${level} ${style}`;
+// `going` is true for a landmark whose current stage is still being built.
+export function buildingModel(type, level = 2, style = 'alpine', going = false) {
+  const key = `${type} ${level} ${style} ${going}`;
   if (!cache[key]) {
     const o = { body: [], glass: [] };
     look = STYLES[style] || STYLES.alpine;
-    SHELLS[type](o, level);
+    SHELLS[type](o, level, going);
+    if (BUILDINGS[type]?.site && (going || level < 3)) crane(o, BUILDINGS[type].r);
     if (BUILDINGS[type]?.rack && type !== 'rack') rail(o, 10, BUILDINGS[type].r * 0.7 + 2, 9);
     cache[key] = { body: T.mergeGeometries(o.body), glass: o.glass.length && T.mergeGeometries(o.glass) };
   }

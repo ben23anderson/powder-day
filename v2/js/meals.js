@@ -1,6 +1,7 @@
 // Where guests eat. Food is only at lodges, so skiers plan their way to one: this works out how much skiing lies between any spot and the next meal.
 import { state, liftsNear } from './resort.js';
 import { BUILDINGS } from './data.js';
+import { broken } from './upkeep.js';
 
 export const SKI_TO_EAT = 1800;      // metres of runs a hungry skier will happily ski to reach a meal
 const WALK = 240;                    // metres they'll go from the end of a run or the top of a lift
@@ -8,7 +9,7 @@ const BESIDE = 60;                   // metres from the edge of a run to a lodge
 
 const near = (b, x, z) => Math.hypot(b.x - x, b.z - z);
 // Food within a short walk of a spot, closest first.
-export const foodNear = (x, z) => state.buildings.filter((b) => BUILDINGS[b.type].food && near(b, x, z) < WALK).sort((a, b) => near(a, x, z) - near(b, x, z));
+export const foodNear = (x, z) => state.buildings.filter((b) => BUILDINGS[b.type].food && !broken(b) && near(b, x, z) < WALK).sort((a, b) => near(a, x, z) - near(b, x, z));
 
 /** @private Lodges a run passes on its way down, and the step where a skier would pull over. */
 function passing(t) {

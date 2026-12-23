@@ -46,14 +46,16 @@ All paths are inside `v1/`.
 
 The story: you inherit a one-chair hill and grow it into a place people fly to. What pulls you forward is the living mountain, with every skier riding a real chair and skiing a real run.
 
-Start on Granite Ridge or shape a new mountain from a seed. Each resort has its own save slot, and the menu can copy, export and import them. The game saves in your browser every game hour, at closing, and when you leave the page.
+Start on Granite Ridge or shape a new mountain from a seed. Later on you can buy the land next door and open a second peak. Each resort has its own save slot, and the menu can copy, export and import them. The game saves in your browser every game hour, at closing, and when you leave the page.
 
 | File in `v2/` | What it does |
 | --- | --- |
 | `js/terrain.js` | The height map: noise, rain erosion, and the grading for pads and trails |
 | `js/camera.js` | Moving the view by touch, mouse and keys |
 | `js/scene.js` | Renderer, sky, light, snow surface and forest |
-| `js/buildings.js` | Building models by type, level and style |
+| `js/buildings.js`, `js/shells.js` | Building models by type, level and style |
+| `js/coaster.js`, `js/fences.js` | The mountain coaster's track and rides, and fences |
+| `js/upkeep.js` | Wear on lifts and buildings, workshops and overhauls |
 | `js/models.js` | Lifts, event stands, skiers, cars and snowcats |
 | `js/data.js` | Lift and building types, stages, and the three starting resorts |
 | `js/menu.js`, `js/saves.js` | The main menu, new resorts, and save slots |
@@ -64,7 +66,7 @@ Start on Granite Ridge or shape a new mountain from a seed. Each resort has its 
 | `js/paths.js` | Walking paths, how guests find their way, and ski racks |
 | `js/draw.js` | Coloured strips for selections and sketches |
 | `js/skiers.js` | Skiers: lines, chairs, runs, food and mood |
-| `js/lenses.js` | Map views: traffic, mood, food, snow and steepness |
+| `js/lenses.js` | Map views: traffic, mood, food, snow, steepness and TV cameras |
 | `js/meals.js` | How far guests ski to reach a meal |
 | `js/runs.js` | Kinds of run: open, moguls and glades |
 | `js/ops.js` | Snowcats, night skiing and ski patrol |

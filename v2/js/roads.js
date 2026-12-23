@@ -1,18 +1,19 @@
 // Roads: the way in from the edge of the map, and a link from it to every parking lot.
-import { HALF, SIZE, heightAt, curve, clamp, lerp } from './terrain.js';
+import { HALF, SIZE, EAST, heightAt, curve, clamp, lerp } from './terrain.js';
 import { state } from './resort.js';
 import { BUILDINGS, PLAZA, ROAD } from './data.js';
 
-const LANE = 10, W = SIZE / LANE;     // road planning grid, metres per square
+const LANE = 10, H = SIZE / LANE;     // road planning grid: metres per square, and rows
+let W = H;                            // squares across, which grow with the map
 const near = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 const spot = (i) => [(i % W + 0.5) * LANE - HALF, ((i / W | 0) + 0.5) * LANE - HALF];
-const cell = (x, z) => clamp((z + HALF) / LANE | 0, 0, W - 1) * W + clamp((x + HALF) / LANE | 0, 0, W - 1);
-const heights = () => Float32Array.from({ length: W * W }, (_, i) => heightAt(...spot(i)));
+const cell = (x, z) => clamp((z + HALF) / LANE | 0, 0, H - 1) * W + clamp((x + HALF) / LANE | 0, 0, W - 1);
+const heights = () => Float32Array.from({ length: W * H }, (_, i) => heightAt(...spot(i)));
 
 /** @private The easiest way from any cell of `network` to one of the `gates`: its bends, starting at the gate, or null. */
 function findRoad(cost, tall, network, gates) {
   const climb = (a, b, l) => { const s = (tall[b] - tall[a]) / l; return 1 + 70 * s * s; };   // going up a slope costs more than going across it
-  const best = new Float64Array(W * W).fill(Infinity), back = new Int32Array(W * W).fill(-1), heap = [];
+  const best = new Float64Array(W * H).fill(Infinity), back = new Int32Array(W * H).fill(-1), heap = [];
   const push = (k, c) => { let i = heap.push([c, k]) - 1; while (i && heap[(i - 1) >> 1][0] > heap[i][0]) { const p = (i - 1) >> 1; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
   const pop = () => { const top = heap[0], end = heap.pop(); if (heap.length) { heap[0] = end; for (let i = 0; ;) { let m = i; for (const c of [2 * i + 1, 2 * i + 2]) if (c < heap.length && heap[c][0] < heap[m][0]) m = c; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
   for (const k of network) { best[k] = 0; push(k, 0); }
@@ -23,7 +24,7 @@ function findRoad(cost, tall, network, gates) {
     if (c > best[k]) continue;
     const x = k % W, z = k / W | 0;
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-      if (x + dx < 0 || z + dz < 0 || x + dx >= W || z + dz >= W) continue;
+      if (x + dx < 0 || z + dz < 0 || x + dx >= W || z + dz >= H) continue;
       const n = (z + dz) * W + x + dx, l = dx && dz ? 1.414 : 1, to = c + cost[n] * l * climb(k, n, l * LANE);
       if (to < best[n]) { best[n] = to; back[n] = k; push(n, to); }
     }
@@ -49,16 +50,18 @@ function findRoad(cost, tall, network, gates) {
 
 // The way in for a village: from the south edge of the map to the lot, keeping off the square.
 export function wayIn(lot) {
-  const cost = new Float32Array(W * W).fill(1);
+  W = (EAST + HALF) / LANE;
+  const cost = new Float32Array(W * H).fill(1);
   for (let q = -80; q <= 80; q += 5) for (let p = -80; p <= 80; p += 5) if (p * p + q * q <= 6400) cost[cell(PLAZA.x + p, PLAZA.z + q)] = Infinity;
-  const south = Array.from({ length: W - 20 }, (_, i) => (W - 1) * W + 10 + i), { bends } = findRoad(cost, heights(), south, [cell(lot.x + 62 * Math.sin(lot.rot), lot.z + 62 * Math.cos(lot.rot))]);
+  const south = Array.from({ length: W - 20 }, (_, i) => (H - 1) * W + 10 + i), { bends } = findRoad(cost, heights(), south, [cell(lot.x + 62 * Math.sin(lot.rot), lot.z + 62 * Math.cos(lot.rot))]);
   return bends.map((p) => p.map(Math.round)).reverse();
 }
 
 // Join each lot to the road by the easiest way round. Lots share a road wherever they can,
 // and roads never cross a building, a lot or the village square.
 export function layRoads(lots, chalets) {
-  const cost = new Float32Array(W * W).fill(1), tall = heights();
+  W = (EAST + HALF) / LANE;
+  const cost = new Float32Array(W * H).fill(1), tall = heights();
   const round = (x, z, r, c) => { for (let q = -r; q <= r; q += 5) for (let p = -r; p <= r; p += 5) if (p * p + q * q <= r * r) { const k = cell(x + p, z + q); cost[k] = Math.max(cost[k], c); } };
   for (const t of state.trails) for (const p of t.line) round(p[0], p[1], t.width / 2 + 4, 12);
   for (const b of state.buildings) if (b.type !== 'parking') round(b.x, b.z, BUILDINGS[b.type].r + 4, Infinity);

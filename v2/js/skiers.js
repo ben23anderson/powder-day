@@ -5,20 +5,21 @@ import { heightAt, clamp, lerp, rng } from './terrain.js';
 import { state, ropeAt, liftsNear } from './resort.js';
 import { ridePark } from './park.js';
 import { wayTo, doorOf, lineEnd, findRack, racks } from './paths.js';
-import { ridePrice, tramPrice, tramPull } from './economy.js';
+import { built, ridePrice, tramPrice, tramPull } from './economy.js';
 import { skiable, loading, nightOn, closing, DUSK, patrol, clearPatrol, callPatrol, stepPatrol, parkCover, room, lanes, catAt, stepDayCats, clearDayCats } from './ops.js';
 import { stepEvent, finished, perk, held, reserved, athletes, standsFor, live } from './events.js';
-import { NAMES_OF_RIDERS, LIFTS, specOf, PLAZA } from './data.js';
+import { NAMES_OF_RIDERS, LIFTS, BUILDINGS, specOf, PLAZA } from './data.js';
 import { FLEET, SKIS, JACKET_COLORS } from './models.js';
 import { sampleCrowd, clearHeat, condition } from './lenses.js';
 import { runOf, tooBig, bumpSize, bumpAt, dodge } from './runs.js';
+import { broken } from './upkeep.js';
 import { planMeals, foodNear, lure, SKI_TO_EAT } from './meals.js';
 
 export const FIG = 4;
 export const crowd = { notes: {}, list: [], due: 0, joined: 0, scores: [], lineTime: 0, rides: 0, skied: 0 };
 const rnd = rng(Date.now() & 65535);
 const NAMES = NAMES_OF_RIDERS;
-const SKILL = [[0.45, 0.4, 0.15], [0.32, 0.45, 0.23], [0.28, 0.44, 0.28], [0.25, 0.43, 0.32]];   // green, blue, black share by stage
+const SKILL = [[0.45, 0.4, 0.15], [0.32, 0.45, 0.23], [0.28, 0.44, 0.28], [0.25, 0.43, 0.32], [0.25, 0.43, 0.32], [0.25, 0.43, 0.32]];   // green, blue, black share by stage
 
 // Change someone's mood. `about` files the reason under a topic and a place, for the Guests panel and the daily report.
 const mood = (s, d, why, topic, item) => {
@@ -44,9 +45,10 @@ function arrive(priceMood) {
   const odds = SKILL[state.stage], r = rnd(), skill = r < odds[0] ? 0 : r < odds[0] + odds[1] ? 1 : 2;
   const s = { id: crowd.joined, name: NAMES[(rnd() * NAMES.length) | 0], skill, mood: 68 + priceMood, runs: 0, food: 0, stay: 4 + (rnd() * 6 | 0), wait: 0, thought: 'Just got here. First chair, here I come.', free: rnd() < 0.1 + bestPark() / 500, phase: rnd() * 6, pace: 0.85 + rnd() * 0.35, x: lot.x + rnd() * 40 - 20, z: lot.z + rnd() * 20 - 10, y: 0, yaw: 0, roll: 0 };
   s.late = state.hour > 15 || rnd() < 0.12;           // happy to ski under the lights
+  if (state.hour < 14.5 && rnd() < state.strolling) Object.assign(s, { stroll: true, off_: true, outs: 0, stay: 2 + (rnd() * 2 | 0), thought: 'No skis for me. Show me the fun stuff.' });
   crowd.list.push(s); crowd.joined++;
   const shop = state.buildings.find((b) => specOf(b).rentals > (b.served || 0));
-  if (shop && rnd() < 0.3 && !s.test) { shop.served = (shop.served || 0) + FIG; walkTo(s, doorOf(shop), () => { state.today.rentals += 32 * FIG; toLift(s); }, shop, 11); } else toLift(s);
+  if (shop && rnd() < 0.3 && !s.test && !s.stroll) { shop.served = (shop.served || 0) + FIG; walkTo(s, doorOf(shop), () => { state.today.rentals += 32 * FIG; toLift(s); }, shop, 11); } else toLift(s);
   return s;
 }
 
@@ -83,7 +85,7 @@ function appeal(s, l) {
 /** @private With an event on, some guests take a seat in the stands for a while instead of lining up. */
 function spectate(s) {
   const v = state.event;
-  if (!v?.trail || s.fan || state.hour < v.from - 0.7 || state.hour > v.to - 0.5 || rnd() < 0.3) return false;
+  if (!v?.trail || s.fan || state.hour < v.from - (v.night ? 1.4 : 0.7) || state.hour > v.to - 0.5 || rnd() < 0.3) return false;
   const b = standsFor(v.trail).find((q) => (q.inside || 0) < specOf(q).fans / FIG && Math.hypot(q.x - s.x, q.z - s.z) < 900);
   if (!b) return false;
   b.inside = (b.inside || 0) + 1; s.table = b; s.fan = true;
@@ -122,15 +124,45 @@ function treat(s) {
 const eatOut = (s) => maybeEat(s, true);
 /** @private A look round the shop, and something to take home. */
 function browse(s) {
-  const shop = state.buildings.find((b) => specOf(b).rentals && (b.inside || 0) < specOf(b).rentals / 40 && Math.hypot(b.x - s.x, b.z - s.z) < 700);
+  const shop = state.buildings.find((b) => specOf(b).rentals && !broken(b) && (b.inside || 0) < specOf(b).rentals / 40 && Math.hypot(b.x - s.x, b.z - s.z) < 700);
   if (!shop) return false;
   shop.inside = (shop.inside || 0) + 1; s.table = shop;
   walkTo(s, doorOf(shop), () => { s.mode = 'inside'; s.left = 10 + rnd() * 12; s.in = shop; state.today.rentals += 26 * FIG; }, shop, 11);
   return true;
 }
+/** @private A turn on the ice, the tubes or the coaster, if one nearby has room. */
+function play(s, far = 900) {
+  const open = state.buildings.filter((b) => { const d = specOf(b); return d.play && !broken(b) && (b.visits || 0) < d.play && (b.inside || 0) < d.play / 40 && b.type !== s.last && Math.hypot(b.x - s.x, b.z - s.z) < far; });
+  if (!open.length) return false;
+  const b = open[(rnd() * open.length) | 0];
+  b.inside = (b.inside || 0) + 1; b.visits = (b.visits || 0) + FIG; s.table = b; s.last = b.type;
+  if (!s.stroll) s.off_ = true;
+  walkTo(s, doorOf(b), () => { s.mode = 'inside'; s.left = 16 + rnd() * 12; s.in = b; state.today.fun += specOf(b).fee * FIG; }, b, 11);
+  return true;
+}
+/** @private What someone without skis does next: something fun, lunch, a look round the shop, then home. */
+function outing(s) {
+  if (s.outs >= s.stay || state.hour > 15.8) return goHome(s);
+  s.outs++;
+  if (s.outs === 2 && eatOut(s)) return;
+  if (play(s) || eatOut(s) || browse(s)) return;
+  if (s.outs === 1) mood(s, -5, 'There isn’t much to do here if you don’t ski.', 'idle');
+  goHome(s);
+}
+/** @private Lights, flags and a fire on the way are worth a smile. Each kind counts once for each guest. */
+function notice(s) {
+  for (const b of state.buildings) {
+    const d = BUILDINGS[b.type];
+    if (!d.cheer || s.seen?.has(b.type) || Math.hypot(b.x - s.x, b.z - s.z) > d.reach) continue;
+    (s.seen ||= new Set()).add(b.type);
+    mood(s, specOf(b).cheer * 0.6, 'This village looks lovely.', 'charm');
+  }
+}
 /** @private Choose a lift nearby: good runs off the top, short line at the bottom. */
 function toLift(s, reach = 420, onSnow = false) {
   if (spectate(s) || treat(s)) return;
+  if (s.stroll) return outing(s);
+  if (s.runs && !s.last && !s.test && !hungry(s) && rnd() < 0.05 && play(s, 260)) return;
   const lifts = liftsNear(s.x, s.z, s.runs ? reach : 900).filter((l) => loading(l) && usable(l).length);
   if (!lifts.length || (state.hour > 15.5 && !(s.late && nightOn())) || s.runs >= s.stay) return goHome(s);
   const l = pickBy(lifts, (q) => Math.max(...usable(q).map((t) => fit(s, t))) / (1 + lineWait(q) * 0.065) ** 2 * appeal(s, q) * (hungry(s) ? lure(q.meal) : 1));
@@ -141,7 +173,7 @@ function toLift(s, reach = 420, onSnow = false) {
 /** @private One drink before the drive home, if a bar in the village has room. */
 function visitBar(s) {
   s.partied = true;
-  const bar = state.buildings.find((b) => specOf(b).apres && Math.hypot(b.x - s.x, b.z - s.z) < 500 && (b.inside || 0) < specOf(b).seats / FIG);
+  const bar = state.buildings.find((b) => specOf(b).apres && !broken(b) && Math.hypot(b.x - s.x, b.z - s.z) < 500 && (b.inside || 0) < specOf(b).seats / FIG);
   if (!bar) return false;
   bar.inside = (bar.inside || 0) + 1; s.table = bar;
   walkTo(s, doorOf(bar), () => { s.mode = 'inside'; s.left = 20 + rnd() * 20; s.in = bar; state.today.apres += specOf(bar).apres * FIG; }, bar);
@@ -149,9 +181,10 @@ function visitBar(s) {
 }
 /** @private */
 function goHome(s) {
-  if (s.leaving || gather(s)) return;
+  if (s.leaving || gather(s) || (state.event?.night && spectate(s))) return;
   if (!s.partied && s.mood > 35 && rnd() < 0.35 && visitBar(s)) return;
   s.leaving = true;
+  if (built('skybridge')) s.mood = Math.min(100, s.mood + 5);
   crowd.scores.push(s.mood);
   s.thought = s.mood > 72 ? 'Best day this winter. Booking again tonight.' : s.mood > 50 ? 'Good day. My legs are done.' : 'Not sure that was worth the money.';
   const lots = state.buildings.filter((b) => b.type === 'parking'), lot = lots[s.id % Math.max(1, lots.length)] || PLAZA;
@@ -174,6 +207,7 @@ function maybeEat(s, treat, stops = foodNear(s.x, s.z)) {
   free.inside = (free.inside || 0) + 1; s.food++; s.full = undefined;
   s.table = free;
   const eat = () => { s.mode = 'inside'; s.left = 14 + rnd() * 10; s.in = free; state.today.food += specOf(free).food * FIG * (1 + 0.15 * perk('spend')); };
+  if (s.stroll) { walkTo(s, doorOf(free), eat, free); return true; }
   // Skis come off first. They look for the rack that makes the shortest walk.
   const door = doorOf(free), rack = findRack(s.x, s.z, free);
   if (rack) {
@@ -195,7 +229,7 @@ function startRun(s, t, at = 0, fresh = !at) {
   s.off = 0;
   // Now and then someone gets hurt, more often when a run is too hard for them or skied off.
   const over = Math.min(t.level, 2) - s.skill, risk = 0.0015 + (over > 1 ? 0.05 : over === 1 ? 0.01 : 0) + (condition(t) === 3 ? 0.003 : 0) + (t.style ? 0.001 : 0);
-  s.fall = !s.test && rnd() < risk ? at + 4 + (rnd() * Math.max(1, t.line.length - at - 10) | 0) : -1;
+  s.fall = !s.test && rnd() < risk * (t.netted ? 0.65 : 1) ? at + 4 + (rnd() * Math.max(1, t.line.length - at - 10) | 0) : -1;
   if (!fresh) return;
   const d = Math.min(t.level, 2) - s.skill;
   if (d > 1) mood(s, -7, `${t.name} is way over my head.`, 'hard', t);
@@ -211,7 +245,8 @@ function startRun(s, t, at = 0, fresh = !at) {
 
 /** @private Off the top of a lift. */
 function unload(s, l) {
-  if (s.athlete) { s.mode = 'gone'; return; }
+  // Athletes warm up on the training run, if there is one from here.
+  if (s.athlete) { const t = l.starts.find((q) => q.event && q.open && !q.dead); if (t) return startRun(s, t, l.entry.get(t) || 0); s.mode = 'gone'; return; }
   const lit = usable(l), runs = lit.length ? lit : l.starts.filter((t) => t.open && !t.dead);   // the last riders up still ski down in the dusk
   s.x = l.x1 + l.dx * 6; s.z = l.z1 + l.dz * 6;
   if (!runs.length) return goHome(s);
@@ -237,6 +272,7 @@ function finishRun(s) {
     Object.assign(s, { racer: null, test: false, treat: true, stay: 3, thought: 'What a course. Now, lunch.' });
     return toLift(s);
   }
+  if (s.athlete) { t.count--; s.mode = 'gone'; return; }
   t.count--; crowd.skied++;
   if (t.count * 300 > t.length * room(t)) mood(s, -2, `${t.name} is packed.`, 'packed', t);
   if (t.into && t.into.trail.open) return startRun(s, t.into.trail, Math.max(1, t.into.at));
@@ -349,7 +385,7 @@ function runLift(l, dt) {
 }
 
 /** @private Skis back on. */
-function gearUp(s) { s.off_ = false; s.rack = s.dump = null; }
+function gearUp(s) { s.off_ = !!s.stroll; s.rack = s.dump = null; }
 /** @private After lunch: back to the run they came for, or to a lift. */
 function backOut(s) {
   const l = s.after, r = l ? usable(l) : [], b = s.back;
@@ -376,7 +412,7 @@ export function stepCrowd(dt, priceMood) {
       let dx = (way ? way[0] : s.tx) - s.x, dz = (way ? way[1] : s.tz) - s.z, d = Math.hypot(dx, dz) || 1;
       // Keep right, so people coming the other way have room.
       if (way) { const ex = -dz / d * side, ez = dx / d * side; dx += ex; dz += ez; d = Math.hypot(dx, dz) || 1; }
-      if (!way && d <= go) { s.x = s.tx; s.z = s.tz; s.then(); } else { s.x += dx / d * go; s.z += dz / d * go; s.yaw = Math.atan2(dx, dz); s.roll = 0; }
+      if (!way && d <= go) { s.x = s.tx; s.z = s.tz; if (s.path) notice(s); s.then(); } else { s.x += dx / d * go; s.z += dz / d * go; s.yaw = Math.atan2(dx, dz); s.roll = 0; }
       s.y = heightAt(s.x, s.z);
     } else if (s.mode === 'down') {
       s.roll = 1.4; s.y = heightAt(s.x, s.z);
@@ -387,6 +423,7 @@ export function stepCrowd(dt, priceMood) {
     } else if (s.mode === 'inside' && (s.left -= dt) < 0) {
       s.in.inside--; s.table = null;
       if (specOf(s.in).apres) { mood(s, 6, 'Good band, cold beer. Best part of the day.', 'warm', s.in); gearUp(s); if (s.stay > s.runs && state.hour < 15) toLift(s); else goHome(s); continue; }
+      if (specOf(s.in).play) { mood(s, 8, { rink: 'I only fell over twice. Best hour of the trip.', tubing: 'Again! Again!', coaster: 'I screamed the whole way down.' }[s.in.type], 'fun', s.in); gearUp(s); toLift(s); continue; }
       if (specOf(s.in).rentals) { mood(s, 4, 'Found a hat to remember the day by.', 'warm', s.in); toLift(s); continue; }
       if (s.in.type === 'stands') { mood(s, 9, 'What a show! Best seat on the mountain.', 'show', s.in); toLift(s); continue; }
       mood(s, 7, 'Warm again. One more run.', 'warm', s.in);

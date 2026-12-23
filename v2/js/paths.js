@@ -4,6 +4,7 @@ import { heightAt, curve, clamp, lerp } from './terrain.js';
 import { state } from './resort.js';
 import { BUILDINGS, specOf, PLAZA } from './data.js';
 import { atBase, inBase } from './site.js';
+import { along } from './fences.js';
 
 const CELL = 4, DETOUR = 1.5, SNOW = 1.7;   // a loop is added past DETOUR; keep it below SNOW, or guests cut across before a path appears
 const gap = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
@@ -33,6 +34,7 @@ function makeZone(hub, doors, chalets) {
   for (let k = 0; k < n; k++) { const [x, z] = q.at(k); q.h[k] = heightAt(x, z); q.snow[k] = 1; }
   for (const t of state.trails) for (const p of t.line) round(p[0], p[1], t.width / 2, 2.4);
   for (const r of state.roads || []) { const l = r.line; for (let i = 1; i < l.length; i++) for (let s = 0; s <= 1; s += 0.1) round(lerp(l[i - 1][0], l[i][0], s), lerp(l[i - 1][1], l[i][1], s), r.width / 2, 2); }
+  for (const f of state.fences) for (const [x, z] of along(f.pts, 3)) round(x, z, 2, 14);       // people go round a fence if they can
   for (const l of state.lifts) for (let d = 4; d < 54; d += 4) round(l.x0 - l.dx * d, l.z0 - l.dz * d, 9, 5);
   const wall = 1e4;
   for (const b of state.buildings) {
@@ -144,7 +146,7 @@ function pieces(q, kept, owner) {
 export function layPaths(chalets) {
   let last = Math.max(0, ...state.buildings.map((b) => b.id || 0));
   for (const b of state.buildings) b.id ||= ++last;
-  const now = JSON.stringify([PLAZA, state.land, state.kept, state.gone, state.stage, state.buildings.map((b) => [b.id, b.type, b.x, b.z, b.rot, b.nopath]), state.lifts.map((l) => [l.x0, l.z0, l.x1, l.z1]), state.trails.map((t) => [t.width, t.pts])]);
+  const now = JSON.stringify([PLAZA, state.land, state.kept, state.gone, state.stage, state.buildings.map((b) => [b.id, b.type, b.x, b.z, b.rot, b.nopath]), state.lifts.map((l) => [l.x0, l.z0, l.x1, l.z1]), state.trails.map((t) => [t.width, t.pts]), state.fences]);
   if (now === signature && state.paths.laid) return;
   signature = now;
   // A bent path follows its doors when they move, and goes when they do.
@@ -153,7 +155,7 @@ export function layPaths(chalets) {
   const hub = atBase(0, 4);
   const groups = !state.land || state.site ? [{ hub: { x: hub[0], z: hub[1] }, doors: state.lifts.filter((l) => inBase(l.x0, l.z0)).map(lineEnd) }] : [];
   for (const b of state.buildings) {
-    if (BUILDINGS[b.type].reach) continue;           // crews don't need a path for guests
+    if (BUILDINGS[b.type].reach || BUILDINGS[b.type].bare) continue;           // nobody needs a path to crews, decorations or event gear
     const d = { ...doorOf(b), b };
     if (inBase(b.x, b.z)) { groups[0].doors.push(d); continue; }
     const tops = state.lifts.map((l) => ({ l, x: l.x1 + l.dx * 8, z: l.z1 + l.dz * 8 })).sort((p, r) => gap(p.x, p.z, b.x, b.z) - gap(r.x, r.z, b.x, b.z)), top = tops[0];

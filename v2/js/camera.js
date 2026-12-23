@@ -1,9 +1,9 @@
 // Moving around the mountain: one finger or the left button pans, two fingers pan, zoom, twist and tilt, and keys do the same.
 import * as T from '../vendor/three.js';
-import { heightAt, clamp } from './terrain.js';
+import { EAST, heightAt, clamp } from './terrain.js';
 import { view, pickGround } from './scene.js';
 
-const NEAR = 35, FAR = 2900, STEEP = 1.42, EDGE = 1100;   // STEEP keeps the view from tipping flat to the horizon
+const NEAR = 35, FAR = 2900, STEEP = 1.42, EDGE = 1100, RIM = 100;   // STEEP keeps the view from tipping flat to the horizon
 const KEYS = { w: 'up', a: 'left', s: 'down', d: 'right', arrowup: 'up', arrowleft: 'left', arrowdown: 'down', arrowright: 'right', q: 'turnL', e: 'turnR', r: 'tiltUp', f: 'tiltDown', '+': 'in', '=': 'in', '-': 'out' };
 const TAP = { far: 9, long: 600 };
 
@@ -15,7 +15,7 @@ export function cameraControls(camera, canvas) {
   /** @private Turn and tilt around the target. */
   const orbit = (turn, tilt) => { off.copy(camera.position).sub(c.target); ball.setFromVector3(off); ball.theta += turn; ball.phi = clamp(ball.phi + tilt, 0.04, STEEP); camera.position.copy(c.target).add(off.setFromSpherical(ball)); camera.lookAt(c.target); };
   /** @private Slide the camera and what it looks at together. */
-  const slide = (x, z) => { const nx = clamp(c.target.x + x, -EDGE, EDGE) - c.target.x, nz = clamp(c.target.z + z, -EDGE, EDGE) - c.target.z; for (const v of [camera.position, c.target]) { v.x += nx; v.z += nz; } camera.updateMatrixWorld(); };
+  const slide = (x, z) => { const nx = clamp(c.target.x + x, -EDGE, EAST - RIM) - c.target.x, nz = clamp(c.target.z + z, -EDGE, EDGE) - c.target.z; for (const v of [camera.position, c.target]) { v.x += nx; v.z += nz; } camera.updateMatrixWorld(); };
   const range = () => camera.position.distanceTo(c.target);
   /** @private Zoom by a factor, keeping one point on the ground where it is on screen. */
   const zoom = (k, p) => { const d = range(); k = clamp(d * k, NEAR, FAR) / d; const at = (p || c.target).clone(); for (const v of [camera.position, c.target]) v.sub(at).multiplyScalar(k).add(at); camera.updateMatrixWorld(); };

@@ -1,7 +1,8 @@
 // The season: its calendar, the events you host, the star rating, what may go wrong, and the bonus each winter ends with.
 import { heightAt, clamp, rng } from './terrain.js';
 import { state, openTrails, countOf } from './resort.js';
-import { LIFTS, specOf, NAMES_OF_RIDERS, PLAZA } from './data.js';
+import { LIFTS, BUILDINGS, specOf, NAMES_OF_RIDERS, PLAZA } from './data.js';
+import { fencedBy } from './fences.js';
 import { groomedShare, patrolShare, patrolled, parkCover } from './ops.js';
 
 const rnd = rng(77);
@@ -49,13 +50,20 @@ const ASKS = {
   park: (t, q) => { const c = t?.park ? parkCover(t) : { have: 0, need: 1 }; return [need(`A park scoring ${q.score}`, t?.park?.score || 0, q.score), need(`Patrollers in reach of the park`, c.have, c.need), ...(q.pipe ? [need('A half pipe', t?.feats.filter((f) => f.k === 'pipe').length || 0, 1)] : [])]; },
   torch: (t) => [need('Lights along it', t?.lit ? 1 : 0, 1)]
 };
+// Which points along a run the TV cameras can see, and the share of it on film. Rounded down, so 100 means all of it.
+export const filmed = (t, cams = state.buildings.filter((b) => b.type === 'camera')) => t.line.map(([x, z]) => cams.some((b) => Math.hypot(b.x - x, b.z - z) < specOf(b).reach));
+export const onFilm = (t, cams) => { const seen = filmed(t, cams); return Math.floor(seen.filter(Boolean).length / seen.length * 100); };
+/** @private What an event asks of a run. A televised one must be on camera from top to bottom. */
+const asksOf = (k, q, t) => [...ASKS[q.on](t, q), ...(EVENTS[k].tv ? [need('On camera from top to bottom', t ? onFilm(t) : 0, 100, '%')] : [])];
+// Runs that a televised event would use, for showing what the cameras still miss.
+export const tvRuns = () => [...new Set(Object.keys(EVENTS).filter((k) => EVENTS[k].tv && EVENTS[k].stage <= state.stage).flatMap((k) => EVENTS[k].runs.map((_, i) => hostRun(k, i))))].filter(Boolean);
 /** @private Of two runs that fit equally well, the grander one. */
 const grand = (t, on) => (on === 'park' ? t.park?.score || 0 : drop(t) * t.length);
 // Every run as a place to hold part of an event, best fit first: { t, asks, ok }.
 export function runsFor(k, part = 0) {
   const q = EVENTS[k].runs[part];
   return state.trails.filter((t) => t.open || hosts(t, k, part)).map((t) => {
-    const asks = [...ASKS[q.on](t, q), ...(t.open ? [] : [need('Open to guests', 0, 1)])];
+    const asks = [...asksOf(k, q, t), ...(t.open ? [] : [need('Open to guests', 0, 1)])];
     return { t, asks, ok: asks.every((n) => n.done), fit: asks.reduce((n, a) => n + Math.min(1, a.have / a.need), 0) / asks.length };
   }).sort((a, b) => b.ok - a.ok || b.fit - a.fit || grand(b.t, q.on) - grand(a.t, q.on));
 }
@@ -72,7 +80,7 @@ export function setHost(k, part, trail) {
   if (b?.key === k) for (const l of state.lifts) l.event &&= EVENTS[k].runs.some((_, i) => l.starts.includes(hostRun(k, i)));
 }
 /** @private What the runs of an event still have to meet. */
-const runAsks = (k) => (EVENTS[k].runs || []).flatMap((q, i) => { const t = hostRun(k, i); return [...ASKS[q.on](t, q), ...(t && !t.open ? [need(`${t.name} open to guests`, 0, 1)] : [])]; });
+const runAsks = (k) => (EVENTS[k].runs || []).flatMap((q, i) => { const t = hostRun(k, i); return [...asksOf(k, q, t), ...(t && !t.open ? [need(`${t.name} open to guests`, 0, 1)] : [])]; });
 export const hosted = (k) => (state.trophies || []).some((t) => t.key === k && t.score >= SILVER);
 const starNeed = (n) => need(`A ${n}-star resort`, stars(), n, ' stars');
 
@@ -85,7 +93,7 @@ export const EVENTS = {
   concert: { name: 'Snow concert', kind: 'concert', stage: 1, lead: 1, days: 1, from: 15, to: 18, cost: 25000, purse: 95000, share: 0.6, fans: 600, fame: 3, crowd: 1.3, note: 'A headline band plays the base village.', resort: () => [need('An après bar at level 2', Math.max(0, ...state.buildings.filter((b) => b.type === 'bar').map((b) => b.level)), 2), need('Parking spaces for guests', total('cars'), 1800), starNeed(2)] },
   cup: { name: 'Grand Downhill', kind: 'race', stage: 2, lead: 2, days: 1, from: 10.5, to: 14, cost: 120000, purse: 620000, share: 1.2, fans: 1200, lift: true, fame: 7, crowd: 1.35, runs: [{ on: 'race', long: 1000, tall: 260, watch: 90 }], title: true, note: 'The fastest skiers alive, live on television.', resort: () => [need('Rooms for teams', total('beds'), 250), starNeed(3)] },
   extreme: { name: 'Big Air Open', kind: 'park', stage: 2, lead: 2, days: 2, from: 11, to: 15, cost: 180000, purse: 900000, share: 1.6, fans: 1200, lift: true, fame: 8, crowd: 1.35, runs: [{ on: 'park', score: 80, pipe: true }], title: true, note: 'Big air, half pipe and night finals over two days.', resort: () => [need('A run with lights', openTrails().some((t) => t.lit) ? 1 : 0, 1), need('Rooms for teams', total('beds'), 250), starNeed(3)] },
-  games: { name: 'Mountain Games', kind: 'games', stage: 3, lead: 2, days: 3, from: 10.5, to: 15, cost: 900000, purse: 4500000, share: 4, fans: 2400, lift: true, fame: 12, crowd: 1.4, runs: [{ on: 'race', long: 1000, tall: 260, as: 'Races, days 1 and 3' }, { on: 'park', score: 80, as: 'Park contest, day 2' }], title: true, note: 'Three days, the whole world watching. The flame in your village never goes out.', resort: () => [need('Silver or better at the Grand Downhill', hosted('cup') ? 1 : 0, 1), need('Silver or better at the Big Air Open', hosted('extreme') ? 1 : 0, 1), need('Rooms for athletes', total('beds'), 550), need('Parking spaces for guests', total('cars'), 2700), need('A gondola or tram', state.lifts.filter((l) => l.open && LIFTS[l.type].cabin).length, 1), need('Runs in reach of patrol', Math.round(patrolShare() * 100), 75, '%'), starNeed(4)] }
+  games: { name: 'Mountain Games', kind: 'games', stage: 5, lead: 2, days: 3, from: 10.5, to: 15, cost: 900000, purse: 4500000, share: 4, fans: 2400, lift: true, fame: 12, crowd: 1.4, tv: true, runs: [{ on: 'race', long: 1000, tall: 260, as: 'Races, days 1 and 3' }, { on: 'park', score: 80, as: 'Park contest, day 2' }], title: true, note: 'Three days, the whole world watching. The flame in your village never goes out.', resort: () => [need('Silver or better at the Grand Downhill', hosted('cup') ? 1 : 0, 1), need('Silver or better at the Big Air Open', hosted('extreme') ? 1 : 0, 1), need('Rooms for athletes', total('beds'), 550), need('Team tents', countOf('camp'), 1), need('A wax cabin', countOf('wax'), 1), need('A media center', countOf('media'), 1), need('Parking spaces for guests', total('cars'), 2700), need('A gondola or tram', state.lifts.filter((l) => l.open && LIFTS[l.type].cabin).length, 1), need('Runs in reach of patrol', Math.round(patrolShare() * 100), 75, '%'), starNeed(4)] }
 };
 // `needs` is the run's part and the resort's part together. `venue` is the run used on each day of the event.
 for (const [k, e] of Object.entries(EVENTS)) {
@@ -105,7 +113,9 @@ export function freeDays(k) {
   for (let d = state.season.day + e.lead; d + e.days - 1 <= SEASON; d++) if (Array.from({ length: e.days }, (_, i) => d + i).every((q) => !bookedOn(q))) out.push(d);
   return out;
 }
-export function book(k, day) { state.season.booked.push({ key: k, day, scores: [] }); state.cash -= EVENTS[k].cost; }
+// Settle an event on the runs it has now, so building beside one doesn't make another look better. `only` limits it to the parts one run hosts.
+export function settleHosts(k, only) { (EVENTS[k].runs || []).forEach((_, i) => { const t = hostRun(k, i); if (t && (!only || t === only) && !picked(k, i)) setHost(k, i, t); }); }
+export function book(k, day) { settleHosts(k); state.season.booked.push({ key: k, day, scores: [] }); state.cash -= EVENTS[k].cost; }
 export function unbook(k) { const b = state.season.booked.find((q) => q.key === k && q.day > state.season.day); state.season.booked.splice(state.season.booked.indexOf(b), 1); state.cash += EVENTS[k].cost; freeLifts(); }
 
 // ------------------------------------------------------------ stands and event lifts
@@ -118,17 +128,30 @@ export const liftsTo = (trail) => state.lifts.filter((l) => l.open && l.starts.i
 // An event still to come, or on now. Only then can a lift be kept for athletes.
 export const planned = () => (state.season.booked || []).find((b) => !b.off && b.scores.length < EVENTS[b.key].days && b.day + EVENTS[b.key].days > state.season.day);
 /** @private With nothing left to host, every lift goes back to the guests. */
-const freeLifts = () => { if (!planned()) for (const l of state.lifts) l.event = false; };
+const freeLifts = () => { if (!planned()) for (const l of [...state.lifts, ...state.trails]) l.event = false; };
 // Guests are kept off a reserved lift for the same hours the venue is roped off.
 export const reserved = (l) => !!l.event && !!state.event && state.event.kind !== 'concert' && state.hour > state.event.from - 1 && state.hour < state.event.to;
-// What bigger events like to have. It isn't required, but it's a fifth of the score.
+// Event gear that serves a run: at its top, at its bottom or anywhere beside it. With no run, it's whatever stands around the village square.
+export function gear(type, trail) {
+  const d = BUILDINGS[type];
+  return state.buildings.filter((b) => b.type === type && (trail ? (d.kit === 'top' ? [trail.line[0]] : d.kit === 'end' ? [trail.line[trail.line.length - 1]] : trail.line).some((p) => Math.hypot(p[0] - b.x, p[1] - b.z) < d.reach) : Math.hypot(PLAZA.x - b.x, PLAZA.z - b.z) < PLAZA.r + d.reach));
+}
+const FAN = ['truck', 'tents', 'merch', 'medals'], TEAM = ['camp', 'wax', 'media'], FENCED = 120;
+/** @private How complete the staging is around a run, as needs with a weight. The weights add up to ten. */
+function staging(trail) {
+  const one = (type) => (trail && gear(type, trail).length ? 1 : 0), any = (list) => list.filter(one).length;
+  return [[2, need('A start house at the top', one('start'), 1)], [2, need('A finish arena at the bottom', one('finish'), 1)], [1.5, need('A video screen in view', one('screen'), 1)], [1, need('A commentary booth', one('booth'), 1)],
+    [1.5, need(`${feet(FENCED)} ft of fence to keep crowds back`, trail ? feet(fencedBy(trail)) : 0, feet(FENCED), ' ft')], [1, need('A fan village by the finish: 3 kinds of stall', any(FAN), 3)], [1, need('Tents, wax and media for athletes', any(TEAM) + (trail && state.trails.some((t) => t !== trail && t.event && t.open) ? 1 : 0), 3)]];
+}
+export const nightReady = (trail) => !!trail && gear('tower', trail).length > 1;
+// What bigger events like to have. It isn't required, but it's a fifth of the score, and the staging around the run is a tenth more.
 export function wishes(k) {
   const e = EVENTS[k], out = [];
   if (!e.fans) return out;
   for (const t of new Set(Array.from({ length: e.days }, (_, d) => e.venue(d)))) {
     const at = e.kind === 'concert' ? 'around the village square' : `beside ${t?.name || 'the run'}`;
     out.push(need(`${e.fans.toLocaleString('en-US')} stand seats ${at}`, e.kind === 'concert' || t ? seatsFor(t) : 0, e.fans, ' seats'));
-    if (e.lift) out.push(need(`A lift to ${t?.name || 'the run'} kept for athletes`, t && liftsTo(t).some((l) => l.event) ? 1 : 0, 1));
+    if (e.lift) out.push(need(`A lift to ${t?.name || 'the run'} kept for athletes`, t && liftsTo(t).some((l) => l.event) ? 1 : 0, 1), ...staging(t).map(([, n]) => n));
   }
   return out;
 }
@@ -144,10 +167,12 @@ export function openEvent() {
   const e = EVENTS[b.key], leg = state.season.day - b.day, trail = e.venue(leg);
   if (!ready(b.key)) { b.off = true; state.cash += e.cost / 2; return; }
   const park = e.kind === 'park' || (e.kind === 'games' && leg === 1);
-  state.event = { b, e, trail, leg, kind: e.kind === 'games' ? (park ? 'park' : 'race') : e.kind, board: [], sent: 0, from: e.from, to: e.to, field: e.kind === 'concert' ? 0 : e.kind === 'torch' ? 44 : 10 + e.stage * 3 };
+  // Finals under lights start at dusk.
+  const night = !!b.nights?.[leg] && nightReady(trail), start = night ? 16.6 : e.from, stop = night ? 20.2 : e.to;
+  state.event = { b, e, trail, leg, night, start, stop, kind: e.kind === 'games' ? (park ? 'park' : 'race') : e.kind, board: [], sent: 0, from: start, to: stop, field: e.kind === 'concert' ? 0 : e.kind === 'torch' ? 44 : 10 + e.stage * 3 };
 }
 // A venue is roped off from an hour before the first start until the last one is down.
-export const roped = (t) => !!state.event && state.event.trail === t && state.event.kind !== 'torch' && state.hour > state.event.from - 1 && state.hour < state.event.to;
+export const roped = (t) => !!state.event && (state.event.trail === t || !!t.event) && state.event.kind !== 'torch' && state.hour > state.event.from - 1 && state.hour < state.event.to;
 export const live = () => !!state.event && state.hour >= state.event.from && state.hour < state.event.to;
 // Send competitors off at even gaps. `launch(trail, racer)` puts one on the snow, and `out` says if any are still coming down.
 // The event is over when the last one is down, not when the clock says so. Returns true at that moment.
@@ -160,8 +185,8 @@ export function stepEvent(launch, out) {
   // Whether athletes got their own lift is settled at the first start.
   v.lifted ??= !!v.trail && liftsTo(v.trail).some((l) => l.event);
   ask(v);
-  const gap = (v.e.to - v.e.from - 0.6) / v.field;
-  if (v.sent < v.field && state.hour >= v.e.from + (v.wait || 0) + v.sent * gap) {
+  const gap = (v.stop - v.start - 0.6) / v.field;
+  if (v.sent < v.field && state.hour >= v.start + (v.wait || 0) + v.sent * gap) {
     const n = v.sent++, name = NAMES_OF_RIDERS[(n * 7 + state.season.no * 3 + state.season.day) % NAMES_OF_RIDERS.length];
     launch(v.trail, { bib: n + 1, name, torch: v.kind === 'torch', fast: 1.55 + rnd() * 0.25, points: 0, from: state.hour, falls: 0 });
     v.now = `${n + 1} of ${v.field}, ${name}`;
@@ -230,16 +255,19 @@ export function closeEvent(mood, left) {
   ];
   if (v.e.fans) {
     const seats = clamp(seatsFor(v.trail) / v.e.fans, 0, 1), most = v.e.lift ? 12 : 20, got = Math.round(seats * most) + (v.e.lift && v.lifted ? 8 : 0);
-    for (const p of parts) { p.most *= 0.8; p.got = Math.round(p.got * 0.8); }
+    const big = !!v.e.lift, k = big ? 0.7 : 0.8;
+    for (const p of parts) { p.most *= k; p.got = Math.round(p.got * k); }
     parts.push({ name: 'Venue', most: 20, got, tip: seats < 1 ? `Build more stands ${v.trail ? `beside ${v.trail.name}` : 'around the village square'}.` : 'Keep a lift for the athletes.' });
+    if (big) { const stage = staging(v.trail), short = stage.filter(([, n]) => !n.done).sort((a, b) => b[0] - a[0])[0]; parts.push({ name: 'Staging', most: 10, got: Math.round(stage.reduce((n, [w, q]) => n + w * Math.min(1, q.have / q.need), 0)), tip: short ? `It’s missing something: ${short[1].name[0].toLowerCase()}${short[1].name.slice(1)}.` : '' }); }
   }
   const score = parts.reduce((n, p) => n + p.got, 0), weak = parts.slice().sort((a, b) => a.got / a.most - b.got / b.most)[0];
-  const pay = Math.round(purseOf(v.b.key) / v.e.days * clamp((score - 25) / 70, 0.1, 1.1) * (1 + 0.25 * perk('sponsor')));
+  const pay = Math.round(purseOf(v.b.key) / v.e.days * clamp((score - 25) / 70, 0.1, 1.1) * (1 + 0.25 * perk('sponsor') + 0.04 * Math.min(3, gear('tents', v.trail).length) + (v.night ? 0.15 : 0)));
   // Fans buy a seat if there is one: up to six in ten of the day's guests.
-  const seated = Math.round(Math.min(seatsFor(v.trail), state.arrived * 0.6)), gate = seated * [10, 14, 20, 28][state.stage];
+  const seated = Math.round(Math.min(seatsFor(v.trail), state.arrived * 0.6)), gate = Math.round(seated * [10, 14, 20, 28, 32, 36][state.stage] * (gear('screen', v.trail).length ? 1.15 : 1));
+  const stalls = Math.round(['truck', 'merch'].flatMap((k) => gear(k, v.trail)).reduce((n, b) => n + Math.min(specOf(b).sales, state.arrived * 0.4) * specOf(b).fee, 0));
   v.b.scores.push(score);
   const last = v.leg === v.e.days - 1, avg = Math.round(v.b.scores.reduce((a, b) => a + b, 0) / v.b.scores.length);
-  const out = { name: v.e.name, key: v.b.key, score: last ? avg : score, parts, tip: weak.got < weak.most ? weak.tip : '', pay, seated, gate, last, leg: v.leg + 1, days: v.e.days, win: v.board[0]?.name, by: v.board[0]?.text, fame: v.e.fame / v.e.days * score / 75 };
+  const out = { name: v.e.name, key: v.b.key, score: last ? avg : score, parts, tip: weak.got < weak.most ? weak.tip : '', pay, seated, gate, stalls, last, leg: v.leg + 1, days: v.e.days, win: v.board[0]?.name, by: v.board[0]?.text, fame: v.e.fame / v.e.days * score / 75 * (gear('medals', v.trail).length ? 1.15 : 1) };
   if (last) state.trophies.push({ key: v.b.key, score: avg, season: state.season.no });
   state.event = null;
   if (last) freeLifts();
@@ -267,7 +295,7 @@ export function troubleText(q = state.trouble) {
 }
 // Carry the choice into the new day. With none made, the free and careful option is taken.
 export function startTrouble() {
-  for (const l of state.lifts) { l.hold = null; l.slowed = false; l.wear = (l.wear || 0) + (l.open ? 0.11 : 0); }
+  for (const l of state.lifts) { l.hold = null; l.slowed = false; }
   state.late = 1;
   const q = state.trouble, l = q && state.lifts[q.lift];
   state.trouble = null;

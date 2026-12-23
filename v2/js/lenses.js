@@ -1,6 +1,6 @@
 // Ways to read the mountain. Each lens paints a colour map that the snow shader lays over the ground.
 import * as T from '../vendor/three.js';
-import { N, CELL, HALF, alongLine, gradeAt, clamp } from './terrain.js';
+import { N, CELL, HALF, COLS, ROW, alongLine, gradeAt, clamp } from './terrain.js';
 import { view, heatOn } from './scene.js';
 import { state, rate } from './resort.js';
 import { specOf } from './data.js';
@@ -18,25 +18,27 @@ export const LENSES = {
   snow: { name: 'Snow', note: 'How each run is skiing today', legend: [['#2456c4', 'Powder'], ['#62bde6', 'Groomed'], ['#e3a21a', 'Packed'], ['#d93a2b', 'Skied off']] },
   groom: { name: 'Grooming', note: 'What the snowcats will cover tonight', legend: [['#2477c9', 'Groomed tonight'], ['#d93a2b', 'Out of reach or range'], ['#8a9396', 'Left natural'], ['#cfe0f2', 'Shed reach']] },
   patrol: { name: 'Patrol', note: 'Where help comes quickly', legend: [['#2477c9', 'Patrolled'], ['#d93a2b', 'No patrol nearby'], ['#cfe0f2', 'Hut reach']] },
+  film: { name: 'TV cameras', note: 'What televised events would miss', legend: [['#2477c9', 'On camera'], ['#d93a2b', 'Not filmed'], ['#cfe0f2', 'Camera reach']] },
   steep: { name: 'Steepness', note: 'Plan runs before you cut them', legend: [['#1f8a4c', 'Easier'], ['#1467c8', 'More difficult'], ['#15191c', 'Most difficult'], ['#d93a2b', 'Experts only']] }
 };
 
-const crowdAt = new Float32Array(V * V), moodAt = new Float32Array(V * V);
+let crowdAt = new Float32Array(0), moodAt = crowdAt;
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const RAMP = Object.fromEntries(Object.entries(LENSES).map(([k, l]) => [k, l.legend.map((s) => rgb(s[0]))]));
 
-export function clearHeat() { crowdAt.fill(0); moodAt.fill(0); }
+export function clearHeat() { crowdAt = new Float32Array(ROW * V); moodAt = new Float32Array(ROW * V); }
 
 // Add where everyone is right now. Old readings fade, so the map shows the last minute or so.
 export function sampleCrowd(list) {
+  if (crowdAt.length !== ROW * V) clearHeat();
   for (let k = 0; k < crowdAt.length; k++) { crowdAt[k] *= 0.96; moodAt[k] *= 0.96; }
   for (const s of list) {
     if (s.mode !== 'ski' && s.mode !== 'queue') continue;
     const ci = Math.round((s.x + HALF) / CELL), cj = Math.round((s.z + HALF) / CELL);
-    if (ci < 4 || cj < 4 || ci > N - 4 || cj > N - 4) continue;
+    if (ci < 4 || cj < 4 || ci > COLS - 4 || cj > N - 4) continue;
     for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) {
       const w = 1 - Math.hypot(a, b) / 3.8;
-      if (w > 0) { const k = (cj + b) * V + ci + a; crowdAt[k] += w; moodAt[k] += w * s.mood; }
+      if (w > 0) { const k = (cj + b) * ROW + ci + a; crowdAt[k] += w; moodAt[k] += w * s.mood; }
     }
   }
 }
@@ -58,7 +60,7 @@ function blend(ramp, v) {
 
 export function paintLens(lens) {
   if (!view.heat) {
-    const data = new Uint8Array(V * V * 4), tex = new T.DataTexture(data, V, V);
+    const data = new Uint8Array(ROW * V * 4), tex = new T.DataTexture(data, ROW, V);
     tex.magFilter = tex.minFilter = T.LinearFilter; tex.colorSpace = T.SRGBColorSpace;
     view.heat = { data, tex };
   }
@@ -75,17 +77,17 @@ export function paintLens(lens) {
       put(k, blend(ramp, v), clamp((crowdAt[k] - 0.25) * 200, 0, 235));
     }
   } else if (lens === 'steep') {
-    for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
+    for (let j = 0; j < V; j++) for (let i = 0; i < ROW; i++) {
       const g = gradeAt(i * CELL - HALF, j * CELL - HALF);
-      put(j * V + i, ramp[rate(g)], g < 0.06 ? 0 : 190);
+      put(j * ROW + i, ramp[rate(g)], g < 0.06 ? 0 : 190);
     }
-  } else if (lens === 'groom' || lens === 'patrol') {
-    const base = state.buildings.filter((b) => b.type === (lens === 'groom' ? 'shed' : 'patrol')), plan = groomPlan();
-    const near = (k) => { const x = (k % V) * CELL - HALF, z = ((k / V) | 0) * CELL - HALF; return base.some((b) => Math.hypot(b.x - x, b.z - z) < specOf(b).reach); };
-    for (let k = 0; k < V * V; k++) if (near(k)) put(k, ramp[ramp.length - 1], 110);
+  } else if (['groom', 'patrol', 'film'].includes(lens)) {
+    const base = state.buildings.filter((b) => b.type === ({ groom: 'shed', patrol: 'patrol', film: 'camera' })[lens]), plan = groomPlan();
+    const near = (k) => { const x = (k % ROW) * CELL - HALF, z = ((k / ROW) | 0) * CELL - HALF; return base.some((b) => Math.hypot(b.x - x, b.z - z) < specOf(b).reach); };
+    for (let k = 0; k < ROW * V; k++) if (near(k)) put(k, ramp[ramp.length - 1], 110);
     for (const t of state.trails) {
       if (!t.cells) { t.cells = []; alongLine(t.line, t.width / 2, (k) => t.cells.push(k)); }
-      for (const k of t.cells) put(k, ramp[lens === 'patrol' ? (near(k) ? 0 : 1) : plan.jobs.has(t) ? 0 : plan.missed.has(t) ? 1 : 2], t.open ? 225 : 70);
+      for (const k of t.cells) put(k, ramp[lens !== 'groom' ? (near(k) ? 0 : 1) : plan.jobs.has(t) ? 0 : plan.missed.has(t) ? 1 : 2], t.open ? 225 : 70);
     }
   } else {
     if (lens === 'food') planMeals();

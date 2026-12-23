@@ -1,5 +1,6 @@
 // Walking paths. They grow outward from the plaza to every door, add a few loops where the way round
-// would be too long, and are the same map guests walk by. A path the player bent stays bent.
+// would be too long, and are the same map guests walk by. A path the player drew or bent
+// stays as it is, and the player can turn the automatic ones off.
 import { heightAt, curve, clamp, lerp } from './terrain.js';
 import { state } from './resort.js';
 import { BUILDINGS, specOf, PLAZA } from './data.js';
@@ -16,6 +17,23 @@ export function doorOf(b) {
   if (b.type === 'parking') { const [n, s] = [-44, 44].map((o) => turned(b, 0, o)); return gap(n.x, n.z, PLAZA.x, PLAZA.z) < gap(s.x, s.z, PLAZA.x, PLAZA.z) ? n : s; }
   return turned(b, 0, b.type === 'rack' ? 6 : BUILDINGS[b.type].r * 0.7 + 6);
 }
+// Something for a drawn path to meet: a door close by, or the middle of another path.
+export function pathSnap(p, but) {
+  const door = state.buildings.filter(walkedTo).map((b) => ({ ...doorOf(b), id: b.id })).filter((d) => gap(d.x, d.z, p.x, p.z) < 14).sort((a, b) => gap(a.x, a.z, p.x, p.z) - gap(b.x, b.z, p.x, p.z))[0];
+  if (door) return door;
+  let best = p, far = 8;
+  for (const q of state.paths) if (q.kept !== but || !but) for (const [x, z] of q.line) if (gap(x, z, p.x, p.z) < far) { far = gap(x, z, p.x, p.z); best = { x, z }; }
+  return best;
+}
+/** @private Nobody needs a path to crews, decorations or event gear. */
+const walkedTo = (b) => !BUILDINGS[b.type].reach && !BUILDINGS[b.type].bare;
+export const doors = () => state.buildings.filter(walkedTo).map(doorOf);
+// Why a path can't go here, or an empty string.
+export function pathProblem(pts) {
+  const line = curve(pts);
+  if (line.slice(1).reduce((n, p, i) => n + gap(...p, ...line[i]), 0) < 8) return 'Too short for a path.';
+  return state.buildings.some((b) => !BUILDINGS[b.type].bare && line.some((p) => gap(b.x, b.z, ...p) < BUILDINGS[b.type].r * (b.type === 'parking' ? 0.55 : 0.6))) ? 'A path can’t run through a building.' : '';
+}
 // The back of a lift's line.
 export const lineEnd = (l) => ({ x: l.x0 - l.dx * 58, z: l.z0 - l.dz * 58 });
 
@@ -23,9 +41,9 @@ export const lineEnd = (l) => ({ x: l.x0 - l.dx * 58, z: l.z0 - l.dz * 58 });
 let zones = [], signature = '';
 
 /** @private A grid over one area: the base, or the ground around a mountaintop lodge. */
-function makeZone(hub, doors, chalets) {
-  const all = [hub, ...doors], x0 = Math.min(...all.map((p) => p.x)) - 40, z0 = Math.min(...all.map((p) => p.z)) - 40;
-  const W = Math.ceil((Math.max(...all.map((p) => p.x)) + 40 - x0) / CELL), H = Math.ceil((Math.max(...all.map((p) => p.z)) + 40 - z0) / CELL), n = W * H;
+function makeZone(hub, doors, chalets, more) {
+  const all = [hub, ...doors], xs = [...all, ...more].map((p) => p.x), zs = [...all, ...more].map((p) => p.z), x0 = Math.min(...xs) - 40, z0 = Math.min(...zs) - 40;
+  const W = Math.ceil((Math.max(...xs) + 40 - x0) / CELL), H = Math.ceil((Math.max(...zs) + 40 - z0) / CELL), n = W * H;
   const q = { x0, z0, W, H, n, hub, doors, fields: new Map(), h: new Float32Array(n), snow: new Float32Array(n), old: new Uint8Array(n), shy: new Uint8Array(n), net: new Uint8Array(n), links: new Map() };
   q.cell = (x, z) => clamp(((z - z0) / CELL) | 0, 1, H - 2) * W + clamp(((x - x0) / CELL) | 0, 1, W - 2);
   q.at = (k) => [x0 + (k % W + 0.5) * CELL, z0 + ((k / W | 0) + 0.5) * CELL];
@@ -89,6 +107,7 @@ function cellsOn(q, line) {
 // ------------------------------------------------------------ growing the network
 /** @private */
 function grow(q) {
+  if (state.hand) return [];             // only paths the player drew
   const link = (a, b) => { for (const [x, y] of [[a, b], [b, a]]) { if (!q.links.has(x)) q.links.set(x, new Set()); q.links.get(x).add(y); } };
   const lay = (cells) => { cells.forEach((k, i) => { q.net[k] = 1; if (i) link(cells[i - 1], k); }); };
   // Ground that was path before is cheap, so paths you didn't touch stay put. Strips you cleared stay clear.
@@ -115,11 +134,11 @@ function grow(q) {
     if (free.end < 0 || (on.end >= 0 && on.best[b.k] < free.best[b.k] * DETOUR)) continue;
     lay(trail(spread(q, [a.k], price, (k) => k === b.k), b.k));
   }
-  return pieces(q, kept, owner);
+  return pieces(q, owner);
 }
 
 /** @private Cut the network into stretches between junctions, and smooth each one. */
-function pieces(q, kept, owner) {
+function pieces(q, owner) {
   const door = new Map([q.hub, ...q.doors].map((d) => [d.k, d])), out = [], seen = new Set(), use = new Map();
   const node = (k) => door.has(k) || owner.has(k) || q.links.get(k)?.size !== 2, id = (a, b) => (a < b ? a * 1e6 + b : b * 1e6 + a);
   // A path is as wide as the number of doors it serves.
@@ -138,7 +157,6 @@ function pieces(q, kept, owner) {
     const pts = bends.map((c) => (door.has(c) ? [door.get(c).x, door.get(c).z] : q.at(c))), ends = [cells[0], cells[cells.length - 1]].map((c) => door.get(c)?.b?.id ?? null);
     if (gap(...pts[0], ...pts[pts.length - 1]) > 3 || pts.length > 2) out.push({ line: curve(pts), pts, ends, width: wide(cells) });
   }
-  for (const g of kept) out.push({ line: g.line, pts: g.e.pts, ends: g.e.ends, width: g.e.width, kept: g.e });
   return out;
 }
 
@@ -146,31 +164,34 @@ function pieces(q, kept, owner) {
 export function layPaths(chalets) {
   let last = Math.max(0, ...state.buildings.map((b) => b.id || 0));
   for (const b of state.buildings) b.id ||= ++last;
-  const now = JSON.stringify([PLAZA, state.land, state.kept, state.gone, state.stage, state.buildings.map((b) => [b.id, b.type, b.x, b.z, b.rot, b.nopath]), state.lifts.map((l) => [l.x0, l.z0, l.x1, l.z1]), state.trails.map((t) => [t.width, t.pts]), state.fences]);
+  const now = JSON.stringify([PLAZA, state.land, state.hand, state.areas.map((a) => a.pts), state.kept, state.gone, state.stage, state.buildings.map((b) => [b.id, b.type, b.x, b.z, b.rot, b.nopath]), state.lifts.map((l) => [l.x0, l.z0, l.x1, l.z1, l.mid]), state.trails.map((t) => [t.width, t.pts]), state.fences]);
   if (now === signature && state.paths.laid) return;
   signature = now;
-  // A bent path follows its doors when they move, and goes when they do.
+  // A bent path follows its doors when they move, and goes when they do. One you drew stays, and just lets go of the door.
+  for (const e of state.kept) if (e.drawn || state.hand) e.ends = e.ends.map((id) => (state.buildings.some((b) => b.id === id) ? id : null));
   state.kept = state.kept.filter((e) => e.ends.every((id) => id == null || state.buildings.some((b) => b.id === id)));
   for (const e of state.kept) e.ends.forEach((id, i) => { if (id != null) { const d = doorOf(state.buildings.find((b) => b.id === id)); e.pts[i ? e.pts.length - 1 : 0] = [d.x, d.z]; } });
   const hub = atBase(0, 4);
   const groups = !state.land || state.site ? [{ hub: { x: hub[0], z: hub[1] }, doors: state.lifts.filter((l) => inBase(l.x0, l.z0)).map(lineEnd) }] : [];
   for (const b of state.buildings) {
-    if (BUILDINGS[b.type].reach || BUILDINGS[b.type].bare) continue;           // nobody needs a path to crews, decorations or event gear
+    if (!walkedTo(b)) continue;
     const d = { ...doorOf(b), b };
     if (inBase(b.x, b.z)) { groups[0].doors.push(d); continue; }
-    const tops = state.lifts.map((l) => ({ l, x: l.x1 + l.dx * 8, z: l.z1 + l.dz * 8 })).sort((p, r) => gap(p.x, p.z, b.x, b.z) - gap(r.x, r.z, b.x, b.z)), top = tops[0];
+    const tops = state.lifts.flatMap((l) => [l.top, l.m]).filter(Boolean).map((l) => ({ l, x: l.x + l.dx * 8, z: l.z + l.dz * 8 })).sort((p, r) => gap(p.x, p.z, b.x, b.z) - gap(r.x, r.z, b.x, b.z)), top = tops[0];
     if (!top || gap(top.x, top.z, b.x, b.z) > 220) continue;
     const g = groups.find((r) => r.l === top.l);
     if (g) g.doors.push(d); else groups.push({ l: top.l, hub: top, doors: [d] });
   }
   const before = state.paths, paths = [];
+  const drawn = state.kept.flatMap((e) => e.pts).filter((p) => inBase(...p)).map(([x, z]) => ({ x, z }));
   zones = groups.map((g) => {
-    const q = makeZone(g.hub, g.doors, chalets);
+    const q = makeZone(g.hub, g.doors, chalets, g.l ? [] : drawn);
     for (const p of before) for (const k of cellsOn(q, p.line)) q.old[k] = 1;
     for (const r of state.gone) for (let k = 0; k < q.n; k++) { const [x, z] = q.at(k), n = r.line.length; if (r.line.some((p) => gap(p[0], p[1], x, z) < 12) && gap(x, z, ...r.line[0]) > 13 && gap(x, z, ...r.line[n - 1]) > 13) q.shy[k] = 1; }
     paths.push(...grow(q));
     return q;
   });
+  for (const e of state.kept) paths.push({ line: curve(e.pts), pts: e.pts, ends: e.ends, width: e.width, kept: e });
   state.paths = paths;
   state.paths.laid = true;
   // Guests walk on what is drawn, so mark it from the finished lines.

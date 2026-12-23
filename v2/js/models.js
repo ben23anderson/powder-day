@@ -77,7 +77,10 @@ export function floodlights(t) {
 
 /** @private */
 function chairGeometry(type) {
-  if (type === 'gondola') return T.mergeGeometries([box(0.2, 2.6, 0.2, STEEL, 0, -2.6, 0), box(3, 2.9, 3.4, '#c9361f', 0, -5.5, 0), box(3.06, 1.3, 3.0, GLASS, 0, -4.4, 0), box(2.7, 1.3, 3.46, GLASS, 0, -4.4, 0), box(3.2, 0.25, 3.6, SNOW, 0, -2.6, 0)]);
+  if (LIFTS[type].mids) {             // cabins are longer the more they seat
+    const l = 3.4 * (0.4 + LIFTS[type].seats * 0.075);
+    return T.mergeGeometries([box(0.2, 2.6, 0.2, STEEL, 0, -2.6, 0), box(3, 2.9, l, '#c9361f', 0, -5.5, 0), box(3.06, 1.3, l - 0.4, GLASS, 0, -4.4, 0), box(2.7, 1.3, l + 0.06, GLASS, 0, -4.4, 0), box(3.2, 0.25, l + 0.2, SNOW, 0, -2.6, 0)]);
+  }
   if (type === 'tram') return T.mergeGeometries([box(0.5, 3.4, 0.5, STEEL, 0, -3.4, 0), box(5.6, 5, 10, '#c9361f', 0, -8.6, 0), box(5.7, 2, 9.2, GLASS, 0, -6.6, 0), box(4.8, 2, 10.1, GLASS, 0, -6.6, 0), box(5.8, 0.4, 10.2, SNOW, 0, -3.6, 0)]);
   if (type === 'carpet') return box(2.7, 0.08, 0.5, '#4d5963', 0, -0.68, 0);
   if (type === 'rope') return box(1.3, 0.22, 0.22, '#d93f12', 0.3, -0.1, 0);
@@ -85,6 +88,8 @@ function chairGeometry(type) {
   return T.mergeGeometries([box(0.16, 3, 0.16, STEEL, 0, -3, 0), box(w, 0.2, 0.2, STEEL, 0, -3.1, 0), box(w, 1.5, 0.18, '#2c3a44', 0, -4.6, -0.7), box(w, 0.2, 1.4, '#2c3a44', 0, -4.7, 0), box(0.14, 1.6, 0.14, STEEL, -w / 2, -4.6, -0.4), box(0.14, 1.6, 0.14, STEEL, w / 2, -4.6, -0.4)]);
 }
 
+/** @private */
+const wire = (pts) => new T.Line(new T.BufferGeometry().setFromPoints(pts.map((p) => new T.Vector3(...p))), new T.LineBasicMaterial({ color: '#2a3238' }));
 /** @private A carpet or rope tow: a hut at each end, then a moving belt or a rope on short posts. */
 function surfaceModel(lift, def) {
   const g = new T.Group(), parts = [], yaw = Math.atan2(lift.dx, lift.dz);
@@ -106,38 +111,48 @@ function surfaceModel(lift, def) {
     belt.setAttribute('position', new T.Float32BufferAttribute(p, 3)); belt.setAttribute('color', new T.Float32BufferAttribute(c, 3)); belt.setIndex(idx); belt.computeVertexNormals();
     if (belt.attributes.normal.getY(8) < 0) { belt.setIndex(idx.reverse()); belt.computeVertexNormals(); }
     g.add(new T.Mesh(belt, solid));
-  } else for (const s of [-1, 1]) g.add(new T.Line(new T.BufferGeometry().setFromPoints(lift.rope.map((q) => new T.Vector3(q[0] + lift.nx * 1.5 * s, q[1], q[2] + lift.nz * 1.5 * s))), new T.LineBasicMaterial({ color: '#2a3238' })));
+  } else for (const s of [-1, 1]) g.add(wire(lift.wires[s < 0 ? 0 : 1]));
   lift.mesh = new T.InstancedMesh(chairGeometry(lift.type), solid, lift.chairs.length);
   lift.mesh.frustumCulled = false;
   g.add(lift.mesh);
   return g;
 }
 
+/** @private The middle station: a round hub the rope can turn through, a covered arm along each side, and a hut for the crew. */
+function midStation(l) {
+  const { x, z } = l.m, y = heightAt(x, z), up = l.deck, wide = l.gauge * 2 + 5, out = [];
+  out.push(part(new T.CylinderGeometry(wide / 2 + 1.5, wide / 2 + 1.5, 3.2, 24), '#c9361f', x, y + up + 1.8, z), part(new T.CylinderGeometry(wide / 2 + 1.9, wide / 2 + 1.9, 0.7, 24), SNOW, x, y + up + 3.8, z), part(new T.CylinderGeometry(1.3, 1.6, up + 1, 10), STEEL, x, y + up / 2, z));
+  for (const [g, way] of [[l.legs[0], -1], [l.legs[1], 1]]) {
+    const yaw = Math.atan2(g.dx, g.dz), at = (gm, c, d, h) => out.push(part(gm, c, x + g.dx * d * way, y + h, z + g.dz * d * way, yaw));
+    at(new T.BoxGeometry(wide, 2.6, 15), '#c9361f', 9, up + 1.7); at(new T.BoxGeometry(wide + 0.6, 0.6, 15.6), SNOW, 9, up + 3.3); at(new T.BoxGeometry(1.4, up, 1.4), STEEL, 13, up / 2);
+  }
+  const hut = l.gauge + 13, hx = x - l.m.nx * hut - l.m.dx * 9, hz = z - l.m.nz * hut - l.m.dz * 9, yaw = Math.atan2(l.m.dx, l.m.dz);
+  out.push(part(new T.BoxGeometry(5, 3.6, 5), TIMBER, hx, y + 1.6, hz, yaw), part(new T.BoxGeometry(6, 0.6, 6), SNOW, hx, y + 3.7, hz, yaw));
+  return out;
+}
+
 // A lift's fixed parts. `lift` carries its line, tower spots and rope heights, worked out by the network.
 export function liftModel(lift) {
   const def = LIFTS[lift.type], g = new T.Group(), parts = [], big = !!def.cabin, arm = lift.gauge;
   if (def.surface) return surfaceModel(lift, def);
-  const yaw = Math.atan2(lift.dx, lift.dz);
   for (const t of lift.towers) {
     const h = t.top - t.ground, tube = new T.CylinderGeometry(big ? 0.7 : 0.45, big ? 1.1 : 0.7, h + 3, 8);
-    parts.push(part(tube, STEEL, t.x, t.ground + h / 2 - 1.5, t.z), part(new T.BoxGeometry(arm * 2 + 2, 0.6, 0.7), STEEL, t.x, t.top + 0.4, t.z, yaw));
-    for (const s of [-1, 1]) parts.push(part(new T.BoxGeometry(0.5, 0.5, 4), '#22292e', t.x + lift.nx * arm * s, t.top - 0.1, t.z + lift.nz * arm * s, yaw));
+    parts.push(part(tube, STEEL, t.x, t.ground + h / 2 - 1.5, t.z), part(new T.BoxGeometry(arm * 2 + 2, 0.6, 0.7), STEEL, t.x, t.top + 0.4, t.z, t.yaw));
+    for (const s of [-1, 1]) parts.push(part(new T.BoxGeometry(0.5, 0.5, 4), '#22292e', t.x + t.nx * arm * s, t.top - 0.1, t.z + t.nz * arm * s, t.yaw));
   }
   for (const [end, x, z] of [[0, lift.x0, lift.z0], [1, lift.x1, lift.z1]]) {
-    const y = lift.ends[end], back = end ? 1 : -1, fast = big || !!def.slow, deck = lift.deck;
-    const at = (gm, c, along, up) => parts.push(part(gm, c, x + lift.dx * along, y + up, z + lift.dz * along, yaw));
+    const { dx, dz } = end ? lift.top : lift, yaw = Math.atan2(dx, dz), y = lift.ends[end], back = end ? 1 : -1, fast = big || !!def.slow, deck = lift.deck;
+    const at = (gm, c, along, up) => parts.push(part(gm, c, x + dx * along, y + up, z + dz * along, yaw));
     at(new T.CylinderGeometry(arm, arm, 0.4, 20), '#22292e', back * 1, deck);
     at(new T.BoxGeometry(2.4, deck, 2.6), STEEL, back * 1, deck / 2 - 0.2);
     if (fast) { at(new T.BoxGeometry(arm * 2 + 5, 3.2, big ? 24 : 17), big ? '#c9361f' : '#1d5a4c', back * 5, deck + 1.8); at(new T.BoxGeometry(arm * 2 + 5.6, 0.7, big ? 24.6 : 17.6), SNOW, back * 5, deck + 3.8); }
     at(new T.BoxGeometry(3.4, 3, 3), TIMBER, back * 14, 1.4); at(new T.BoxGeometry(4.2, 0.5, 3.8), SNOW, back * 14, 3.1);
   }
+  if (lift.m) parts.push(...midStation(lift));
   const body = new T.Mesh(T.mergeGeometries(parts), solid);
   body.castShadow = body.receiveShadow = true; body.frustumCulled = false;
   g.add(body);
-  for (const s of [-1, 1]) {
-    const pts = lift.rope.map((p) => new T.Vector3(p[0] + lift.nx * arm * s, p[1], p[2] + lift.nz * arm * s));
-    g.add(new T.Line(new T.BufferGeometry().setFromPoints(pts), new T.LineBasicMaterial({ color: '#2a3238' })));
-  }
+  g.add(...lift.wires.map(wire));
   lift.mesh = new T.InstancedMesh(chairGeometry(lift.type), solid, lift.chairs.length);
   lift.mesh.castShadow = true; lift.mesh.frustumCulled = false;
   g.add(lift.mesh);

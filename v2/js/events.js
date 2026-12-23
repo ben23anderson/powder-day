@@ -1,6 +1,6 @@
 // The season: its calendar, the events you host, the star rating, what may go wrong, and the bonus each winter ends with.
 import { heightAt, clamp, rng } from './terrain.js';
-import { state, openTrails, countOf } from './resort.js';
+import { state, openTrails, countOf, runsFrom } from './resort.js';
 import { LIFTS, BUILDINGS, specOf, NAMES_OF_RIDERS, PLAZA } from './data.js';
 import { fencedBy } from './fences.js';
 import { groomedShare, patrolShare, patrolled, parkCover } from './ops.js';
@@ -77,7 +77,7 @@ export function setHost(k, part, trail) {
   for (const t of state.trails) if (t.hosts) t.hosts = t.hosts.filter((h) => h !== k + part);
   if (trail) (trail.hosts ||= []).push(k + part);
   const b = planned();
-  if (b?.key === k) for (const l of state.lifts) l.event &&= EVENTS[k].runs.some((_, i) => l.starts.includes(hostRun(k, i)));
+  if (b?.key === k) for (const l of state.lifts) l.event &&= EVENTS[k].runs.some((_, i) => runsFrom(l).includes(hostRun(k, i)));
 }
 /** @private What the runs of an event still have to meet. */
 const runAsks = (k) => (EVENTS[k].runs || []).flatMap((q, i) => { const t = hostRun(k, i); return [...asksOf(k, q, t), ...(t && !t.open ? [need(`${t.name} open to guests`, 0, 1)] : [])]; });
@@ -124,7 +124,7 @@ export const standsFor = (trail) => state.buildings.filter((b) => b.type === 'st
 /** @private */
 const seatsFor = (trail) => standsFor(trail).reduce((n, b) => n + specOf(b).fans, 0);
 // Lifts that let off at the top of, or beside, a run.
-export const liftsTo = (trail) => state.lifts.filter((l) => l.open && l.starts.includes(trail));
+export const liftsTo = (trail) => state.lifts.filter((l) => l.open && runsFrom(l).includes(trail));
 // An event still to come, or on now. Only then can a lift be kept for athletes.
 export const planned = () => (state.season.booked || []).find((b) => !b.off && b.scores.length < EVENTS[b.key].days && b.day + EVENTS[b.key].days > state.season.day);
 /** @private With nothing left to host, every lift goes back to the guests. */
@@ -197,7 +197,7 @@ export function stepEvent(launch, out) {
 export function athletes(l, seats) {
   const v = state.event;
   const due = v?.field * 3 * clamp((state.hour - v?.from + 1) / (v?.to - v?.from + 0.4), 0, 1);
-  if (!v?.field || !l.starts.includes(v.trail) || (v.rode || 0) >= due || state.hour > v.to - 0.4) return [];
+  if (!v?.field || !runsFrom(l).includes(v.trail) || (v.rode || 0) >= due || state.hour > v.to - 0.4) return [];
   return Array.from({ length: Math.min(2, seats) }, () => ({ id: v.rode = (v.rode || 0) + 1, athlete: true, lift: l, leaving: true, test: true, skill: 2, mood: 80, wait: 0, phase: 0, x: l.x0, y: 0, z: l.z0, yaw: 0, roll: 0 }));
 }
 // A competitor is down. Races are won on time, park contests on points.

@@ -3,6 +3,7 @@ import * as T from '../vendor/three.js';
 import { bumpSize } from './runs.js';
 import { cameraControls } from './camera.js';
 import { terrain, land, lineAt, SIZE, N, CELL, HALF, COLS, ROW, EAST, FAR_CELL, heightAt, gradeAt, shape, noise, rng, clamp, lerp, smooth, grip, share } from './terrain.js';
+import { outBy } from './areas.js';
 
 const V = N + 1;
 const MAP = 1200;                    // rows in the surface texture, 2 m per pixel
@@ -283,7 +284,7 @@ export function refreshGround() {
 
 // Paint what lies on the ground. Channels: run (1 groomed, 0.8 not, 1.2 to 2.5 for moguls by size), metres across the run, village paving, asphalt.
 const UNSEEN = 1e9;
-export function paintSurface(trails, plazas, roads, paths) {
+export function paintSurface(trails, plazas, roads, paths, areas = []) {
   const { data, tex } = view.surface, px = SIZE / MAP, W = wide(), half = T.DataUtils.toHalfFloat;
   data.fill(0);
   const dist = view.dist ||= new Float32Array(W * MAP);
@@ -309,6 +310,11 @@ export function paintSurface(trails, plazas, roads, paths) {
   // For each spot: the firmest grip on it, the kind of snow, how much is run, and how close it is to a join.
   const [held, kind, cover, fade, sides, along] = view.joins ||= Array.from({ length: 6 }, () => new Float32Array(W * MAP));
   for (const a of [held, kind, cover, fade]) a.fill(0);
+  // Snow areas are packed smooth. They hold the ground lightly, so runs blend into them.
+  for (const { box, line } of areas) for (let j = Math.max(0, ((box[1] - 5 + HALF) / px) | 0); j < Math.min(MAP, (box[3] + 5 + HALF) / px); j++) for (let i = Math.max(0, ((box[0] - 5 + HALF) / px) | 0); i < Math.min(W, (box[2] + 5 + HALF) / px); i++) {
+    const on = 1 - smooth(0, 4, outBy(line, (i + 0.5) * px - HALF, (j + 0.5) * px - HALF)), c = j * W + i;
+    if (on > cover[c]) { kind[c] = 0.88; cover[c] = on; held[c] = 0.15; data[c * 4] = half(0.88 * on); }
+  }
   for (const t of trails) {
     const top = t.style === 'mogul' ? 1.2 + bumpSize(t) : t.smooth ? 1 : 0.8, reach = t.width / 2 + 3, spots = [];
     strip(t.line, reach, (k, d, side, s, first) => { if (first) spots.push(k / 4); sides[k / 4] = side; along[k / 4] = s; });

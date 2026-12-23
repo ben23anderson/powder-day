@@ -7,9 +7,11 @@ import { rideTrack } from './coaster.js';
 import { overhaul, replace, wornOut, nameOf } from './upkeep.js';
 import { fenceProblem, fenceLength, fencePrice, fenceModel, runFences, along as fenceSpots } from './fences.js';
 import { buildingModel, STYLES } from './buildings.js';
-import { state, loadResort, loadSaved, save, rebuild, openNext, NEXT_PRICE, openTrails, onTrail, leadsOn } from './resort.js';
+import { state, loadResort, loadSaved, save, rebuild, openNext, NEXT_PRICE, openTrails, onTrail, leadsOn, ropeLine, liftPrice, JOIN } from './resort.js';
+import { AREAS, LANES, areaPrice, areaProblem, inside, outline } from './areas.js';
+import { doors, pathProblem, pathSnap } from './paths.js';
 import { ribbon, ring, wipe } from './draw.js';
-import { past, setupEdit, restHist, forget, change, undo, redo, liftPrice, trailPrice, lightPrice, siteProblem, liftProblem, trailFacts, trailRibbon, snapTop, makeGrips, placeGrips, sketchGrip, cancelDrag, dragging, removeBend, keepPath, begin, commit, strokeStart, strokeAt, strokeEnd } from './edit.js';
+import { past, setupEdit, restHist, forget, change, undo, redo, acres, trailPrice, lightPrice, siteProblem, liftProblem, trailFacts, trailRibbon, snapTop, makeGrips, placeGrips, sketchGrip, cancelDrag, dragging, removeBend, keepPath, begin, commit, strokeStart, strokeAt, strokeEnd } from './edit.js';
 import { FEATS, newFeat, drawPark, featSpot, span, studyPark } from './park.js';
 import { crowd, stepCrowd, drawCrowd, sendRider, onHill, FIG } from './skiers.js';
 import { wornTomorrow, hirePrice, openDay, stepEconomy, closeDay, nextMorning, priceMood, fairPrice, fairTram, ridePrice, tramPrice } from './economy.js';
@@ -199,11 +201,12 @@ function moveCamera(dt) {
 // ------------------------------------------------------------ labels
 /** @private Each label gets a few spots it could sit, so a crowded one can slide along its run or lift. */
 function makeLabels() {
-  const along = (l, t) => [lerp(l.x0, l.x1, t), lerp(l.z0, l.z1, t)], summit = (q) => ({ text: `${q.peakName}, ${Math.round(heightAt(...q.summit) * 3.281 + 7200).toLocaleString('en-US')} ft`, cls: 'peak', spots: [q.summit], up: 34 });
+  const along = (l, t) => { const p = l.rope[Math.round(t * (l.rope.length - 1))]; return [p[0], p[2]]; }, summit = (q) => ({ text: `${q.peakName}, ${Math.round(heightAt(...q.summit) * 3.281 + 7200).toLocaleString('en-US')} ft`, cls: 'peak', spots: [q.summit], up: 34 });
   const list = [
     summit(land), ...(land.next ? [summit(land.next)] : []),
     ...state.lifts.map((l) => ({ text: l.name, cls: 'lift', kind: 'lifts', item: l, spots: [0.6, 0.42, 0.78, 0.25, 0.95].map((t) => along(l, t)), up: 26 })),
     ...state.trails.map((t) => ({ text: t.name, cls: '', kind: 'trails', item: t, spots: [0.45, 0.3, 0.62, 0.78, 0.15].map((f) => t.line[(t.line.length * f) | 0]), up: 10 })),
+    ...state.areas.map((a) => ({ text: a.name, cls: 'place', kind: 'areas', item: a, spots: [[(a.box[0] + a.box[2]) / 2, (a.box[1] + a.box[3]) / 2]], up: 6 })),
     ...state.buildings.filter((b) => !BUILDINGS[b.type].bare).map((b) => ({ text: `${specOf(b).name}${BUILDINGS[b.type].site && (b.level < 3 || b.due) ? ', going up' : ''}`, cls: 'place', kind: 'buildings', item: b, spots: [[b.x, b.z]], up: b.type === 'parking' ? 8 : b.type === 'hotel' ? 34 : 22 }))
   ].filter((q) => ui.labels === 'all' || (ui.labels === 'lifts' && (q.cls === 'lift' || q.cls === 'peak')));
   $('labels').replaceChildren(...list.map((q) => {
@@ -283,7 +286,8 @@ function drawRibbons() {
   const p = ui.pick, mark = '#ff7a45';
   if (p?.kind === 'trails') view.ribbons.add(ribbon(p.item.line, p.item.width * 0.5, () => mark));
   if (p?.kind === 'paths') view.ribbons.add(ribbon(p.item.line, p.item.width, () => mark));
-  if (p?.kind === 'lifts') view.ribbons.add(ribbon(curve([[p.item.x0, p.item.z0], [p.item.x1, p.item.z1]]), 9, () => mark));
+  if (p?.kind === 'lifts') view.ribbons.add(ribbon(fenceSpots(ropeLine(p.item), 6), 9, () => mark));
+  if (p?.kind === 'areas') view.ribbons.add(ribbon(p.item.line, 4, () => mark));
   if (p?.kind === 'fences') view.ribbons.add(ribbon(fenceSpots(p.item.pts, 6), 3, () => mark));
   if (p?.kind === 'buildings' && ui.tool === 'look') view.ribbons.add(ribbon(ring(p.item, BUILDINGS[p.item.type].r), 3, () => mark));
   if (p?.kind === 'buildings' && p.item.type === 'camera') filmLines(view.ribbons, p.item);
@@ -322,7 +326,8 @@ function setTool(tool) {
   drawDock(); drawSketch(); drawRibbons();
 }
 /** @private Placing a building, or drawing something from point to point. */
-const siting = () => ui.tool === 'building' && ui.group !== 'fence', lining = () => ['lift', 'trail'].includes(ui.tool) || (ui.tool === 'building' && ui.group === 'fence');
+const DRAWN = { fence: 'rope', path: '6', area: 'peak' };          // groups drawn from point to point, and the kind each starts with
+const siting = () => ui.tool === 'building' && !DRAWN[ui.group], lining = () => ['lift', 'trail'].includes(ui.tool) || (ui.tool === 'building' && !!DRAWN[ui.group]);
 
 /** @private Select a building, lift or trail, or clear the selection. */
 function pick(kind, item) { ui.pick = item ? { kind, item } : null; ui.bend = null; if (item) document.body.classList.remove('panel'); drawTray(); drawRibbons(); makeGrips(); }
@@ -377,9 +382,19 @@ function plan() {
   if (ui.tool === 'lift') {
     if (!all.length) return { text: 'Tap where the lift loads, then where it unloads.' };
     if (all.length < 2) return { text: 'Now tap the top station.' };
-    const [a, b] = all, cost = liftPrice(ui.kind, a.x, a.z, b.x, b.z), bad = liftProblem(a, b, ui.kind), top = heightAt(a.x, a.z) > heightAt(b.x, b.z) ? a : b;
+    const [a, b] = all, cost = liftPrice({ type: ui.kind, x0: a.x, z0: a.z, x1: b.x, z1: b.z }), bad = liftProblem(a, b, ui.kind), top = heightAt(a.x, a.z) > heightAt(b.x, b.z) ? a : b;
     const lost = onTrail(top.x, top.z) ? '' : ' No run passes the top yet, so cut one from there.';
     return { cost, bad: !!bad || cost > state.cash, ok: pts.length === 2 ? `Build for ${money(cost)}` : '', text: bad || `${Math.round(Math.hypot(a.x - b.x, a.z - b.z) * 3.281).toLocaleString('en-US')} ft long, ${Math.round(Math.abs(heightAt(a.x, a.z) - heightAt(b.x, b.z)) * 3.281)} ft of vertical. ${money(cost)}.${poor(cost)}${lost}` };
+  }
+  if (ui.tool === 'building' && ui.group === 'path') {
+    if (all.length < 2) return { text: all.length ? 'Tap where it turns or ends. It snaps to doors and other paths.' : 'Tap where the path starts. Green rings mark the doors.' };
+    const bad = pathProblem(all.map((p) => [p.x, p.z]));
+    return { cost: 0, bad: !!bad, ok: pts.length > 1 ? 'Lay the path' : '', text: bad || `${Math.round(fenceLength(all.map((p) => [p.x, p.z])) * 3.281).toLocaleString('en-US')} ft of path. It’s free. Keep tapping to go on.` };
+  }
+  if (ui.tool === 'building' && ui.group === 'area') {
+    if (all.length < 3) return { text: all.length ? 'Keep tapping around the edge.' : `Tap around the edge of the area. ${ui.kind === 'peak' ? 'Take in the lift tops you want runs to leave from.' : 'Take in the lifts you want runs to arrive at.'}` };
+    const line = all.map((p) => [p.x, p.z]), cost = areaPrice(line), bad = areaProblem(line);
+    return { cost, bad: !!bad || cost > state.cash, ok: pts.length > 2 ? `Level it for ${money(cost)}` : '', text: bad || `${acres(line)}. ${joinsText(outline(line))}${poor(cost)}` };
   }
   if (ui.tool === 'building') {
     if (all.length < 2) return { text: all.length ? 'Tap where the fence turns or ends.' : 'Tap where the fence starts.' };
@@ -392,6 +407,11 @@ function plan() {
   return { cost: f.price, bad: !!f.bad || f.price > state.cash, ok: pts.length > 1 ? `Cut it for ${money(f.price)}` : '', text: f.bad || `${f.text} ${money(f.price)}.${poor(f.price)}` };
 }
 
+/** @private The stations a new area would take in. */
+function joinsText(line) {
+  const tops = state.lifts.filter((l) => inside(line, l.x1, l.z1)), low = state.lifts.filter((l) => inside(line, l.x0, l.z0)), all = (q) => new Intl.ListFormat('en').format(q.map((l) => l.name));
+  return tops.length || low.length ? `${tops.length ? `Runs can leave from the top of ${all(tops)}. ` : ''}${low.length ? `Runs can arrive at ${all(low)}.` : ''}` : 'No lift station is inside yet.';
+}
 /** @private The cameras there are, plus one at a spot. */
 const withCam = (p) => [...state.buildings.filter((b) => b.type === 'camera'), { type: 'camera', level: 1, x: p.x, z: p.z }];
 /** @private What a run would have on film with a camera here. */
@@ -428,6 +448,12 @@ function drawSketch() {
     sketch.group.add(m, ribbon(ring(p, BUILDINGS[ui.kind].r), 3, () => (tip.bad ? '#d93f12' : '#1f8a4c')));
     if (ui.kind === 'camera') filmLines(sketch.group, { type: 'camera', level: 1, x: p.x, z: p.z }, withCam(p));
     if (spec(ui.kind, 1).reach) sketch.group.add(ribbon(ring(p, spec(ui.kind, 1).reach), 5, () => '#ff7a45'));
+  } else if (ui.tool === 'building' && ui.group === 'path') {
+    for (const d of doors()) sketch.group.add(ribbon(ring(d, 3), 1.4, () => '#1f8a4c'));
+    if (all.length > 1) sketch.group.add(ribbon(curve(all.map((p) => [p.x, p.z])), +ui.kind, () => (tip.bad ? '#d93f12' : '#1f8a4c')));
+  } else if (all.length > 1 && ui.tool === 'building' && ui.group === 'area') {
+    const line = all.map((p) => [p.x, p.z]);
+    sketch.group.add(ribbon(line.length > 2 ? outline(line) : line, 4, () => (tip.bad ? '#d93f12' : '#1f8a4c')));
   } else if (all.length > 1 && ui.tool === 'building') {
     const f = { type: ui.kind, pts: all.map((p) => [p.x, p.z]) };
     sketch.group.add(fenceModel(f), ribbon(fenceSpots(f.pts, 6), 2.4, () => (tip.bad ? '#d93f12' : '#1f8a4c')));
@@ -437,15 +463,19 @@ function drawSketch() {
   drawTray(tip);
 }
 
+/** @private The next free name for the kind of area being drawn. */
+function areaName() { const n = AREAS[ui.kind].name, taken = (q) => state.areas.some((a) => a.name === q); if (!taken(n)) return n; let i = 2; while (taken(`${n} ${i}`)) i++; return `${n} ${i}`; }
 /** @private */
 function confirmBuild() {
   sketch.hover = null;
   const p = sketch.pts, tip = plan();
   if (tip.bad || !tip.ok) return;
-  const fence = ui.tool === 'building' && !siting(), kind = fence ? 'fences' : { building: 'buildings', lift: 'lifts', trail: 'trails' }[ui.tool], names = { lift: LIFT_NAMES, trail: TRAIL_NAMES }[ui.tool];
-  const what = names ? names.find((n) => !state[kind].some((q) => q.name === n)) || `${names[0]} ${state[kind].length}` : fence ? FENCES[ui.kind].name : spec(ui.kind, 1).name;
+  const drawn = ui.tool === 'building' && !siting() && ui.group, fence = drawn === 'fence', kind = drawn ? { fence: 'fences', path: 'kept', area: 'areas' }[drawn] : { building: 'buildings', lift: 'lifts', trail: 'trails' }[ui.tool], names = { lift: LIFT_NAMES, trail: TRAIL_NAMES }[ui.tool];
+  const what = names ? names.find((n) => !state[kind].some((q) => q.name === n)) || `${names[0]} ${state[kind].length}` : fence ? FENCES[ui.kind].name : drawn === 'path' ? LANES[ui.kind].name : drawn === 'area' ? areaName() : spec(ui.kind, 1).name;
   let made;
-  if (fence) made = { type: ui.kind, pts: p.map((q) => [Math.round(q.x * 10) / 10, Math.round(q.z * 10) / 10]) };
+  if (drawn === 'path') made = { pts: p.map((q) => [q.x, q.z]), width: +ui.kind, ends: [p[0], p[p.length - 1]].map((q) => q.id ?? null), drawn: true };
+  else if (drawn === 'area') made = { kind: ui.kind, name: what, pts: p.map((q) => [Math.round(q.x), Math.round(q.z)]) };
+  else if (fence) made = { type: ui.kind, pts: p.map((q) => [Math.round(q.x * 10) / 10, Math.round(q.z * 10) / 10]) };
   else if (ui.tool === 'building') made = { type: ui.kind, level: 1, style: state.style, x: p[0].x, z: p[0].z, rot: sketch.rot, ...(BUILDINGS[ui.kind].site ? { due: BUILDINGS[ui.kind].days } : {}) };
   else if (ui.tool === 'lift') {
     const [a, b] = p, up = heightAt(a.x, a.z) < heightAt(b.x, b.z), lo = up ? a : b, hi = up ? b : a;
@@ -453,9 +483,9 @@ function confirmBuild() {
   } else made = { name: what, width: ui.kind, style: ui.run, groom: true, smooth: !ui.run, open: true, pts: p.map((q) => [q.x, q.z]) };
   change(`build ${what}`, () => state[kind].push(made)); thump();
   // Fences and decorations usually come in numbers, so the tool stays out for the next one.
-  if (fence || BUILDINGS[made.type]?.cheer || made.type === 'camera') { const { kind: k, group } = ui; sketch.pts = []; ui.kind = k; ui.group = group; if (!fence) sketch.pts = [freeSpot({ x: made.x + 14, z: made.z })]; drawSketch(); return toast(`${what} is up. Place another, or press Done.`); }
+  if (fence || drawn === 'path' || BUILDINGS[made.type]?.cheer || made.type === 'camera') { const { kind: k, group } = ui; sketch.pts = []; ui.kind = k; ui.group = group; if (!drawn) sketch.pts = [freeSpot({ x: made.x + 14, z: made.z })]; drawSketch(); return toast(drawn === 'path' ? `${what} laid. Draw another, or press Done.` : `${what} is up. Place another, or press Done.`); }
   setTool('look'); pick(kind, made);
-  toast(made.due ? `Work on the ${what.toLowerCase()} has started.` : made.type === 'shed' ? 'The shed is ready. Now buy it a snowcat.' : `${what} is open.`);
+  toast(drawn ? `${what} is level. Runs can start or finish anywhere in it.` : made.due ? `Work on the ${what.toLowerCase()} has started.` : made.type === 'shed' ? 'The shed is ready. Now buy it a snowcat.' : `${what} is open.`);
 }
 
 /** @private What a tap landed on: a label, then a building, a lift, a run. Reach is generous for thumbs. */
@@ -479,7 +509,8 @@ function hit(cx, cy) {
   if (path) return ['paths', path];
   const lot = state.buildings.find((b) => Math.hypot(b.x - p.x, b.z - p.z) < BUILDINGS[b.type].r);
   if (lot) return ['buildings', lot];
-  return ['trails', state.trails.find((t) => t.line.some((c) => Math.hypot(c[0] - p.x, c[1] - p.z) < t.width / 2 + 3))];
+  const run = state.trails.find((t) => t.line.some((c) => Math.hypot(c[0] - p.x, c[1] - p.z) < t.width / 2 + 3)), area = !run && state.areas.find((a) => inside(a.line, p.x, p.z));
+  return area ? ['areas', area] : ['trails', run];
 }
 
 /** @private The run under a tap, or the closest one within a few metres. Lifts and buildings in the way are ignored. */
@@ -493,7 +524,7 @@ function runAt(cx, cy) {
 
 /** @private */
 function listen() {
-  const canvas = $('view'), snap = (p) => (ui.tool === 'trail' && !sketch.pts.length ? snapTop(p) : p);
+  const canvas = $('view'), snap = (p) => (ui.tool === 'trail' && !sketch.pts.length ? snapTop(p) : ui.tool === 'building' && ui.group === 'path' ? pathSnap(p) : p);
   sketchGrip.moved = () => { sketch.hover = null; drawSketch(); };
   // The tree brush. A second finger cancels the stroke and moves the view instead.
   let painting = false;
@@ -669,9 +700,32 @@ const act = {
   dropPath() {
     const s = ui.pick.item, doors = state.buildings.filter((b) => s.ends.includes(b.id) && !state.paths.some((q) => q !== s && q.ends.includes(b.id)));
     ui.pick = null;
+    if (state.hand || s.kept?.drawn) return change('remove a path', () => state.kept.splice(state.kept.indexOf(s.kept), 1));
     change('remove a path', () => { if (s.kept) state.kept.splice(state.kept.indexOf(s.kept), 1); state.gone.push({ line: s.line }); for (const b of doors) b.nopath = true; });
     toast(doors.length ? `The path is gone. The ${specOf(doors[0]).name.toLowerCase()} has no path now, so guests cross the snow.` : 'The path is gone. That strip will stay clear.');
   },
+  // Who lays the paths. Taking over keeps what's there as your own. Handing back keeps only the ones you drew or changed.
+  pathHand() {
+    change(state.hand ? 'let the crew add paths' : 'draw every path yourself', () => {
+      if (state.hand) state.kept = state.kept.filter((e) => !e.auto);
+      else state.kept = state.paths.map((q) => q.kept || { pts: pathPoints(q.line), width: q.width, ends: q.ends.slice(), auto: true });
+      state.hand = !state.hand;
+    });
+    toast(state.hand ? 'Paths are yours to draw now. The ones here stay until you change them.' : 'The crew will connect every door, around the paths you drew.');
+  },
+  clearPaths() { change('remove every path', () => { state.kept = []; state.hand = true; }); toast('Every path is gone. Draw your own, or press Undo.'); },
+  drawArea() { act.tool('building'); act.group('area'); },
+  // A gondola's middle station goes where a run passes under the rope, if one does. Drag it from there.
+  addMid() {
+    const l = ui.pick.item, spots = Array.from({ length: 21 }, (_, i) => 0.25 + i * 0.025).map((t) => [l.x0 + (l.x1 - l.x0) * t, l.z0 + (l.z1 - l.z0) * t]);
+    const score = (p) => Math.max(0, Math.min(...state.trails.map((t) => Math.min(...t.line.map((q) => Math.hypot(q[0] - p[0], q[1] - p[1]))))) - JOIN * 0.6), mid = spots.sort((a, b) => score(a) - score(b) || Math.hypot(a[0] - (l.x0 + l.x1) / 2, a[1] - (l.z0 + l.z1) / 2) - Math.hypot(b[0] - (l.x0 + l.x1) / 2, b[1] - (l.z0 + l.z1) / 2))[0];
+    const why = liftProblem({ x: l.x0, z: l.z0 }, { x: l.x1, z: l.z1 }, l.type, mid), price = liftPrice({ ...l, mid }) - liftPrice(l);
+    if (why) return toast(`${l.name} is too short for a middle station.`);
+    if (price > state.cash) return toast(`That costs ${money(price)}, more than you have.`);
+    change(`add a middle station to ${l.name}`, () => { l.mid = mid; });
+    toast(`${l.name} stops halfway now. Drag the station ${LIFTS[l.type].slow ? 'anywhere, and the rope turns to follow' : 'along the line'}.`);
+  },
+  dropMid() { const l = ui.pick.item; change(`take the middle station off ${l.name}`, () => { l.mid = undefined; }); },
   linkDoor() {
     const b = ui.pick.item;
     change('connect a path', () => { b.nopath = false; state.gone = state.gone.filter((r) => !r.line.some((p) => Math.hypot(p[0] - b.x, p[1] - b.z) < BUILDINGS[b.type].r + 14)); });
@@ -695,10 +749,10 @@ const act = {
     toast(l.event ? `${l.name} is for the event only while it’s on.` : `${l.name} is open to guests all day.`);
   },
   group(v) {
-    if (lining() || v === 'fence') sketch.pts = [];
+    if (lining() || DRAWN[v]) sketch.pts = [];
     ui.group = v;
     const all = Object.keys(BUILDINGS).filter((k) => BUILDINGS[k].group === v);
-    act.kind(v === 'fence' ? 'rope' : all.find((k) => (BUILDINGS[k].stage || 0) <= state.stage && !(BUILDINGS[k].site && state.buildings.some((b) => b.type === k))) || all[0]);
+    act.kind(DRAWN[v] || all.find((k) => (BUILDINGS[k].stage || 0) <= state.stage && !(BUILDINGS[k].site && state.buildings.some((b) => b.type === k))) || all[0]);
   },
   // Raise or lower a building's level. You pay, or get back, only the difference.
   level(v) {
@@ -770,11 +824,12 @@ const act = {
   nextStyle() { const all = Object.keys(STYLES); state.style = all[(all.indexOf(state.style) + 1) % all.length]; drawSketch(); },
   // Change a lift's type or a trail's width. You pay, or get back, only the difference.
   upgrade(v) {
-    const { kind, item } = ui.pick, lift = kind === 'lifts', price = lift ? liftPrice(v, item.x0, item.z0, item.x1, item.z1) - liftPrice(item.type, item.x0, item.z0, item.x1, item.z1) : trailPrice(item.line, +v, item.style) - trailPrice(item.line, item.width, item.style);
-    const why = lift && liftProblem({ x: item.x0, z: item.z0 }, { x: item.x1, z: item.z1 }, v);
+    const { kind, item } = ui.pick, lift = kind === 'lifts', price = lift ? liftPrice(item, v) - liftPrice(item) : trailPrice(item.line, +v, item.style) - trailPrice(item.line, item.width, item.style);
+    const why = lift && liftProblem({ x: item.x0, z: item.z0 }, { x: item.x1, z: item.z1 }, v, item.mid), line = lift && item.m && ropeLine({ ...item, type: v }), bent = line && line[1] && Math.hypot(line[1][0] - item.m.x, line[1][1] - item.m.z) > 2;
     if (why) return toast(why);
     if (price > Math.max(0, state.cash)) return toast(`That costs ${money(price)}, more than you have.`);
-    change(lift ? `change ${item.name} to a ${LIFTS[v].name.toLowerCase()}` : `change the width of ${item.name}`, () => { if (lift) item.type = v; else item.width = +v; });
+    change(lift ? `change ${item.name} to a ${LIFTS[v].name.toLowerCase()}` : `change the width of ${item.name}`, () => { if (lift) { item.type = v; if (item.mid) item.mid = LIFTS[v].mids ? line[1] : undefined; } else item.width = +v; });
+    if (line && !LIFTS[v].mids) toast('Only gondolas have middle stations, so that one is gone.'); else if (bent) toast('A fixed gondola can’t turn, so its line is straight now.');
   },
   remove() {
     const { kind, item } = ui.pick, was = state.cash, name = item.name || (kind === 'fences' ? FENCES[item.type] : specOf(item)).name;

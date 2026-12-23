@@ -4,35 +4,37 @@
 import * as T from '../vendor/three.js';
 import { lineAt, heightAt, curve, trailProfile, clamp, lerp } from './terrain.js';
 import { view, pickGround, plantForest, treeSpot, TREE_CELL } from './scene.js';
-import { state, save, steepest, JOIN, REACH, liftTopNear, liftsNear, onTrail } from './resort.js';
+import { state, save, steepest, JOIN, REACH, MEET, liftTopNear, liftsNear, liftPrice, ropeLine, ropeLength, onTrail } from './resort.js';
+import { areaAt, areaPrice, areaProblem, outline, sizeOf, together } from './areas.js';
+import { pathSnap, pathProblem } from './paths.js';
 import { sendAway } from './skiers.js';
 import { CAT, LIGHTS } from './ops.js';
 import { LIFTS, BUILDINGS, LEVELS, specOf } from './data.js';
 import { RUNS, ratingOf } from './runs.js';
-import { fencePrice, fenceProblem, fenceLength, fenceModel } from './fences.js';
+import { fencePrice, fenceProblem, fenceLength, fenceModel, along } from './fences.js';
 import { ribbon, ring, wipe } from './draw.js';
 import { drawPark, featPrice, featSpot, settleFeat, span } from './park.js';
 import { $, ui, money, toast, drawTray } from './ui.js';
 
 // ------------------------------------------------------------ what things are worth
-export const liftPrice = (type, x0, z0, x1, z1) => LIFTS[type].cost + LIFTS[type].perM * Math.hypot(x1 - x0, z1 - z0);
 export const trailPrice = (line, width, style = 'open') => line.length * 6 * width * RUNS[style].cost;
 export const lightPrice = (line) => line.length * 6 * LIGHTS.perM;
 /** @private */
 function worth() {
-  return state.lifts.reduce((n, l) => n + liftPrice(l.type, l.x0, l.z0, l.x1, l.z1), 0)
+  return state.lifts.reduce((n, l) => n + liftPrice(l), 0)
     + state.trails.reduce((n, t) => n + trailPrice(curve(t.pts), t.width, t.style) + (t.lit ? lightPrice(curve(t.pts)) : 0) + (t.feats || []).reduce((c, f) => c + featPrice(f), 0), 0)
     + state.buildings.reduce((n, b) => n + specOf(b).cost + (b.cats || 0) * CAT.cost, 0)
+    + state.areas.reduce((n, a) => n + areaPrice(a.pts), 0)
     + state.fences.reduce((n, f) => n + fencePrice(f), 0);
 }
 
 // ------------------------------------------------------------ undo
-const KEEP = { lifts: ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'open', 'event'], trails: ['name', 'width', 'groom', 'lit', 'open', 'pts', 'feats', 'style', 'hosts', 'event'], buildings: ['type', 'x', 'z', 'rot', 'id', 'nopath', 'cats', 'level', 'style', 'due'], fences: ['type', 'pts'], kept: ['pts', 'width', 'ends'], gone: ['line'] };
+const KEEP = { lifts: ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'mid', 'open', 'event'], trails: ['name', 'width', 'groom', 'lit', 'open', 'pts', 'feats', 'style', 'hosts', 'event'], buildings: ['type', 'x', 'z', 'rot', 'id', 'nopath', 'cats', 'level', 'style', 'due'], fences: ['type', 'pts'], areas: ['kind', 'name', 'pts'], kept: ['pts', 'width', 'ends', 'drawn', 'auto'], gone: ['line'] };
 export const past = { undo: [], redo: [] };
 /** @private */
 const copy = (o, fields) => structuredClone(Object.fromEntries(fields.map((f) => [f, o[f]])));
 /** @private Everything the player has built. The objects stay the same ones, so skiers never lose their run. */
-const take = (label) => ({ label, paths: state.paths, trees: state.trees.slice(), lists: Object.fromEntries(Object.entries(KEEP).map(([k, f]) => [k, state[k].map((o) => [o, copy(o, f)])])) });
+const take = (label) => ({ label, hand: state.hand, paths: state.paths, trees: state.trees.slice(), lists: Object.fromEntries(Object.entries(KEEP).map(([k, f]) => [k, state[k].map((o) => [o, copy(o, f)])])) });
 
 let reshape;                         // main's redraw after a change to the hill
 export function setupEdit(fn) { reshape = fn; }
@@ -69,9 +71,9 @@ function settle(was, value) {
   state.cash += value - worth();
   const moved = [];
   for (const k of ['lifts', 'trails', 'buildings']) for (const [o, v] of was.lists[k]) {
-    if (!state[k].includes(o) || (k === 'lifts' && ['type', 'x0', 'z0', 'x1', 'z1'].some((f) => o[f] !== v[f])) || (k === 'buildings' && (o.x !== v.x || o.z !== v.z))) moved.push(o);
+    if (!state[k].includes(o) || (k === 'lifts' && ['type', 'x0', 'z0', 'x1', 'z1', 'mid'].some((f) => String(o[f]) !== String(v[f]))) || (k === 'buildings' && (o.x !== v.x || o.z !== v.z))) moved.push(o);
   }
-  for (const o of moved) { if (o.chairs) { o.chairs = null; o.queue = []; } }
+  for (const o of moved) { if (o.chairs) { o.chairs = null; o.queue = []; if (o.m) o.m.queue = []; } }
   reshape();
   moved.forEach(sendAway);
   drawHist();
@@ -81,7 +83,7 @@ function swap(from, to) {
   const s = from[from.length - 1];
   if (!s) return;
   const now = take(s.label), value = worth();
-  const put = (q) => { for (const [k, f] of Object.entries(KEEP)) state[k] = q.lists[k].map(([o, v]) => Object.assign(o, copy(v, f))); state.trees = q.trees.slice(); state.paths = q.paths.slice(); };
+  const put = (q) => { for (const [k, f] of Object.entries(KEEP)) state[k] = q.lists[k].map(([o, v]) => Object.assign(o, copy(v, f))); state.hand = q.hand; state.trees = q.trees.slice(); state.paths = q.paths.slice(); };
   put(s);
   if (worth() - value > Math.max(0, state.cash)) { put(now); return toast('You’ve already spent that money.'); }
   from.pop(); to.push(now);
@@ -109,15 +111,21 @@ export function siteProblem(type, x, z, self) {
   const r = BUILDINGS[type].r;
   if (state.buildings.some((b) => b !== self && Math.hypot(b.x - x, b.z - z) < (BUILDINGS[b.type].r + r) * (b.type === type && type === 'parking' ? 0.98 : 0.85))) return 'Too close to another building.';
   if (BUILDINGS[type].high && heightAt(x, z) < lineAt(x) * 0.8) return 'Build this one high up, near a summit.';
-  const over = BUILDINGS[type].site && state.lifts.find((l) => { const d = clamp((x - l.x0) * l.dx + (z - l.z0) * l.dz, 0, l.len); return Math.hypot(l.x0 + l.dx * d - x, l.z0 + l.dz * d - z) < r * 0.9 + 6; });
+  const over = BUILDINGS[type].site && state.lifts.find((l) => l.legs.some((g) => { const d = clamp((x - g.x) * g.dx + (z - g.z) * g.dz, 0, g.len); return Math.hypot(g.x + g.dx * d - x, g.z + g.dz * d - z) < r * 0.9 + 6; }));
   if (over) return `That’s right under ${over.name}.`;
   const t = state.trails.find((q) => q.line.some((p) => Math.hypot(p[0] - x, p[1] - z) < q.width / 2 + r * 0.6));
   return t ? `That would block ${t.name}.` : '';
 }
-export function liftProblem(a, b, type) {
+export function liftProblem(a, b, type, mid) {
   const def = LIFTS[type], long = Math.hypot(a.x - b.x, a.z - b.z), rise = Math.abs(heightAt(a.x, a.z) - heightAt(b.x, b.z));
   if (def.surface) return long < 50 ? 'Too short to be worth a lift.' : long > def.max ? `Too long. A ${def.name.toLowerCase()} can only reach ${Math.round(def.max * 3.281)} ft.` : rise < 4 ? 'That’s almost flat. Reach higher.' : '';
-  return long < 150 ? 'Too short to be worth a lift.' : rise < 25 ? 'That’s almost flat. Reach higher.' : '';
+  if (long < 150) return 'Too short to be worth a lift.';
+  if (rise < 25) return 'That’s almost flat. Reach higher.';
+  const [p, m, q] = ropeLine({ type, x0: a.x, z0: a.z, x1: b.x, z1: b.z, mid });
+  if (!q) return '';
+  if (Math.min(Math.hypot(m[0] - p[0], m[1] - p[1]), Math.hypot(q[0] - m[0], q[1] - m[1])) < 100) return 'The middle station is too close to another station.';
+  const turn = Math.atan2(q[1] - m[1], q[0] - m[0]) - Math.atan2(m[1] - p[1], m[0] - p[0]);
+  return Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) > 2.36 ? 'The rope can turn up to 135° at a middle station. That would double it back.' : '';
 }
 // How a line of points would ski: its rating, price, and whether people can get down it.
 export function trailFacts(pts, width, self, style = self?.style) {
@@ -130,16 +138,27 @@ export function trailRibbon(f, width) {
   const grade = (i) => { const a = Math.max(0, i - 4), b = Math.min(f.line.length - 1, i + 4); return (f.y[a] - f.y[b]) / Math.max(1, Math.hypot(f.line[a][0] - f.line[b][0], f.line[a][1] - f.line[b][1])); };
   return ribbon(f.line, width, (i) => LEVELS[ratingOf(grade(i), f.style)].color);
 }
-// Trails start just off a lift's unloading ramp.
-export function snapTop(p) { const l = liftTopNear(p.x, p.z, 55); return l ? { x: l.x1 + l.dx * 4 + l.nx * 14, z: l.z1 + l.dz * 4 + l.nz * 14 } : p; }
+// Trails start just off a lift's unloading ramp, or wherever you like in a snow area you drew.
+export function snapTop(p) {
+  const q = !areaAt(p.x, p.z) && liftTopNear(p.x, p.z, 55), side = q && q === q.l.m ? -16 : 14;      // people wait on the other side of a middle station
+  return q ? { x: q.x + q.dx * 4 + q.nx * side, z: q.z + q.dz * 4 + q.nz * side } : p;
+}
 
 // ------------------------------------------------------------ handles
+export const acres = (pts) => { const n = sizeOf(outline(pts)) / 4047; return `${n < 10 ? n.toFixed(1) : Math.round(n)} acres`; };
 /** @private */
 const names = (list) => new Intl.ListFormat('en').format(list.map((t) => t.name));
-// Runs that start at a lift's top station (end 1) or finish at its bottom one (end 0).
-export const meeting = (l, end, reach = end ? JOIN : REACH) => state.trails.filter((t) => { const q = t.pts[end ? 0 : t.pts.length - 1]; return Math.hypot(q[0] - l['x' + end], q[1] - l['z' + end]) <= reach; });
+/** @private Where a station stands: 0 at the bottom, 1 at the top, 2 in the middle. */
+const station = (l, end) => (end === 2 ? l.m : end ? l.top : { x: l.x0, z: l.z0 });
+/** @private Ends of a run that meet a spot, as places in its list of points. */
+const ends = (t, end, x, z, start, finish) => [...(end && Math.hypot(t.pts[0][0] - x, t.pts[0][1] - z) <= start ? [0] : []), ...(end !== 1 && Math.hypot(t.pts[t.pts.length - 1][0] - x, t.pts[t.pts.length - 1][1] - z) <= finish ? [t.pts.length - 1] : [])];
+// Runs that start or finish at one of a lift's stations.
+export const meeting = (l, end) => { const q = station(l, end); return q ? state.trails.filter((t) => ends(t, end, q.x, q.z, JOIN, end ? MEET : REACH).length || touches(t, end, q.x, q.z)) : []; };
 /** @private Whether a run would still meet a station put here. Riders can also be let off beside a run, partway down. */
-const touches = (t, end, x, z) => (end ? t.line.slice(0, -6) : t.line.slice(-1)).some((q) => Math.hypot(q[0] - x, q[1] - z) < (end ? JOIN : REACH));
+function touches(t, end, x, z) {
+  const last = t.line[t.line.length - 1], reach = end ? MEET : REACH;
+  return (end && (t.line.slice(0, -6).some((q) => Math.hypot(q[0] - x, q[1] - z) < JOIN) || together(...t.line[0], x, z))) || (end !== 1 && (Math.hypot(last[0] - x, last[1] - z) < reach || together(...last, x, z)));
+}
 let grips = [], draft = null, layer;
 export const sketchGrip = { pts: null, moved: null };   // main lends its half-drawn line, so its points drag too
 
@@ -158,14 +177,18 @@ export function makeGrips() {
         if (i < n) { const c = curve(P), len = c.length / n, m = c[Math.min(c.length - 1, Math.round((i + 0.5) * len))]; grips.push(add('plus', m[0], m[1], i + 1, 'Add a bend')); }
       });
     }
-    if (p.kind === 'lifts') grips = [add('end', p.item.x0, p.item.z0, 0, 'Bottom station'), add('end', p.item.x1, p.item.z1, 1, 'Top station')];
+    if (p.kind === 'lifts') grips = [add('end', p.item.x0, p.item.z0, 0, 'Bottom station'), add('end', p.item.x1, p.item.z1, 1, 'Top station'), ...(p.item.m ? [add('end', p.item.m.x, p.item.m.z, 2, 'Middle station')] : [])];
     if (p.kind === 'paths') {
       const s = p.item, P = s.kept ? s.pts : [s.line[0], s.line[s.line.length - 1]], n = P.length - 1;
       P.forEach((q, i) => {
-        if (i && i < n) grips.push(add('dot', q[0], q[1], i, 'Bend'));
+        if (i && i < n) grips.push(add('dot', q[0], q[1], i, 'Bend')); else if (s.kept?.drawn) grips.push(add('end', q[0], q[1], i, 'End of the path'));
         if (i < n) { const c = s.kept ? curve([q, P[i + 1]]) : s.line, m = s.kept ? [(q[0] + P[i + 1][0]) / 2, (q[1] + P[i + 1][1]) / 2] : c[c.length >> 1]; grips.push(add('plus', m[0], m[1], i + 1, 'Bend the path here')); }
       });
     }
+    if (p.kind === 'areas') p.item.pts.forEach((q, i, P) => {
+      const c = outline(P), next = P[(i + 1) % P.length], m = c.reduce((b, d) => { const f = Math.abs(Math.hypot(d[0] - q[0], d[1] - q[1]) - Math.hypot(d[0] - next[0], d[1] - next[1])) + Math.hypot(d[0] - (q[0] + next[0]) / 2, d[1] - (q[1] + next[1]) / 2); return f < b[0] ? [f, d] : b; }, [1e9])[1];
+      grips.push(add('dot', q[0], q[1], i, 'Corner'), add('plus', m[0], m[1], i + 1, 'Add a corner'));
+    });
     if (p.kind === 'fences') p.item.pts.forEach((q, i, P) => {
       grips.push(add(i && i < P.length - 1 ? 'dot' : 'end', q[0], q[1], i, i && i < P.length - 1 ? 'Corner' : 'End of the fence'));
       if (P[i + 1]) grips.push(add('plus', (q[0] + P[i + 1][0]) / 2, (q[1] + P[i + 1][1]) / 2, i + 1, 'Add a corner'));
@@ -248,10 +271,16 @@ function drag(p) {
   } else if (kind === 'paths') {
     const pts = (item.kept ? item.pts : [item.line[0], item.line[item.line.length - 1]]).map((q) => q.slice());
     if (g.kind === 'plus') pts.splice(g.i, 0, [p.x, p.z]); else pts[g.i] = [p.x, p.z];
-    const inside = state.buildings.find((b) => Math.hypot(b.x - p.x, b.z - p.z) < BUILDINGS[b.type].r * 0.7);
-    draft.pts = pts; draft.bad = inside ? 'A path can’t run through a building.' : '';
+    if (g.kind === 'end') { p = pathSnap(p, item.kept); pts[g.i] = [p.x, p.z]; draft.end = p.id ?? null; }
+    draft.pts = pts; draft.bad = pathProblem(pts);
     out.add(ribbon(curve(pts), item.width, () => (draft.bad ? '#d93f12' : '#1f8a4c')));
     note = 'It will stay the way you leave it.';
+  } else if (kind === 'areas') {
+    const pts = item.pts.map((q) => q.slice());
+    if (g.kind === 'plus') pts.splice(g.i, 0, [p.x, p.z]); else pts[g.i] = [p.x, p.z];
+    draft.pts = pts; draft.bad = areaProblem(pts); price = areaPrice(pts) - areaPrice(item.pts);
+    note = `${acres(pts)}.`;
+    out.add(ribbon(outline(pts), 4, () => (draft.bad ? '#d93f12' : '#1f8a4c')));
   } else if (kind === 'fences') {
     const pts = item.pts.map((q) => q.slice());
     if (g.kind === 'plus') pts.splice(g.i, 0, [p.x, p.z]); else pts[g.i] = [p.x, p.z];
@@ -260,17 +289,20 @@ function drag(p) {
     out.add(ribbon(pts, 2.4, () => (draft.bad ? '#d93f12' : '#1f8a4c')));
     if (!draft.bad) out.add(fenceModel({ type: item.type, pts }));
   } else if (kind === 'lifts') {
-    const end = String(g.i), l = { x0: item.x0, z0: item.z0, x1: item.x1, z1: item.z1 }, dx = p.x - l['x' + end], dz = p.z - l['z' + end];
-    l['x' + end] = p.x; l['z' + end] = p.z;
+    const l = { type: item.type, x0: item.x0, z0: item.z0, x1: item.x1, z1: item.z1, mid: item.mid }, was = station(item, g.i);
+    if (g.i === 2) l.mid = [p.x, p.z]; else { l['x' + g.i] = p.x; l['z' + g.i] = p.z; }
+    if (item.m) l.mid = ropeLine(l)[1];
+    if (g.i === 2) p = { x: l.mid[0], z: l.mid[1] };               // a fixed gondola's station slides along its line
+    const dx = p.x - was.x, dz = p.z - was.z;
     // Runs that meet this station stay where they are, unless you asked for them to come along.
-    draft.carry = ui.along ? meeting(item, g.i, g.i ? JOIN : 60).map((t) => { const i = g.i ? 0 : t.pts.length - 1; return { t, pts: t.pts.map((c, n) => (n === i ? [c[0] + dx, c[1] + dz] : c.slice())) }; }) : [];
+    draft.carry = ui.along ? state.trails.map((t) => ({ t, at: ends(t, g.i, was.x, was.z, JOIN, 60) })).filter((c) => c.at.length).map(({ t, at }) => ({ t, pts: t.pts.map((c, n) => (at.includes(n) ? [c[0] + dx, c[1] + dz] : c.slice())) })) : [];
     draft.lost = meeting(item, g.i).filter((t) => !draft.carry.some((c) => c.t === t) && !touches(t, g.i, p.x, p.z));
-    draft.bad = liftProblem({ x: l.x0, z: l.z0 }, { x: l.x1, z: l.z1 }, item.type) || (heightAt(l.x0, l.z0) > heightAt(l.x1, l.z1) ? 'The top station has to be higher.' : '');
-    out.add(ribbon(curve([[l.x0, l.z0], [l.x1, l.z1]]), 6, () => (draft.bad ? '#d93f12' : '#123f36')));
-    price = liftPrice(item.type, l.x0, l.z0, l.x1, l.z1) - liftPrice(item.type, item.x0, item.z0, item.x1, item.z1);
+    draft.bad = liftProblem({ x: l.x0, z: l.z0 }, { x: l.x1, z: l.z1 }, item.type, l.mid) || (heightAt(l.x0, l.z0) > heightAt(l.x1, l.z1) ? 'The top station has to be higher.' : '');
+    out.add(ribbon(along(ropeLine(l), 6), 6, () => (draft.bad ? '#d93f12' : '#123f36')));
+    price = liftPrice(l) - liftPrice(item);
     for (const c of draft.carry) { const f = trailFacts(c.pts, c.t.width, c.t); out.add(trailRibbon(f, c.t.width * 0.6)); price += f.price - trailPrice(curve(c.t.pts), c.t.width, c.t.style); if (f.bad) draft.bad ||= `${c.t.name} would have to run uphill.`; }
     draft.ends = l;
-    note = `${Math.round(Math.hypot(l.x1 - l.x0, l.z1 - l.z0) * 3.281).toLocaleString('en-US')} ft long, ${Math.round((heightAt(l.x1, l.z1) - heightAt(l.x0, l.z0)) * 3.281).toLocaleString('en-US')} ft of vertical.${draft.carry.length ? ` ${new Intl.ListFormat('en').format(draft.carry.map((c) => c.t.name))} will follow.` : ''}${draft.lost.length ? ` ${names(draft.lost)} won’t ${g.i ? 'start from' : 'lead back to'} it anymore.` : ''}`;
+    note = `${Math.round(ropeLength(l) * 3.281).toLocaleString('en-US')} ft long, ${Math.round((heightAt(l.x1, l.z1) - heightAt(l.x0, l.z0)) * 3.281).toLocaleString('en-US')} ft of vertical.${draft.carry.length ? ` ${names(draft.carry.map((c) => c.t))} will follow.` : ''}${draft.lost.length ? ` ${names(draft.lost)} won’t meet it anymore.` : ''}`;
   } else if (g.kind === 'turn') {
     const step = Math.PI / 24, r = BUILDINGS[item.type].r + 7;
     draft.rot = Math.round(Math.atan2(p.x - item.x, p.z - item.z) / step) * step;
@@ -302,7 +334,8 @@ function drop() {
   const { kind, item } = ui.pick;
   if (d.bad) { cancelDrag(); return toast(`${d.bad} It stays where it was.`); }
   finish();
-  if (kind === 'paths') keepPath('bend a path', d.pts, item.width);
+  if (kind === 'paths') keepPath(g.kind === 'end' ? 'move a path' : 'bend a path', d.pts, item.width, g.kind === 'end' ? item.ends.map((id, n) => ((n ? d.pts.length - 1 : 0) === g.i ? d.end : id)) : undefined);
+  else if (kind === 'areas') change(`reshape ${item.name}`, () => { item.pts = d.pts; });
   else if (kind === 'fences') change('move a fence', () => { item.pts = d.pts; });
   else if (kind === 'trails') change(`${g.kind === 'plus' ? 'bend' : 'reshape'} ${item.name}`, () => { item.pts = d.pts; });
   else if (kind === 'lifts') {
@@ -325,15 +358,15 @@ export function cancelDrag() {
 export const dragging = () => !!draft;
 
 // Pin a stretch of path to the way the player wants it.
-export function keepPath(label, pts, width) {
-  const { item } = ui.pick, e = { pts, width, ends: item.ends.slice() };
+export function keepPath(label, pts, width, ends) {
+  const { item } = ui.pick, e = { pts, width, ends: ends || item.ends.slice(), drawn: item.kept?.drawn || state.hand };
   change(label, () => { const i = state.kept.indexOf(item.kept); if (i < 0) state.kept.push(e); else state.kept[i] = e; ui.pick = { kind: 'paths', item: { kept: e } }; });
 }
 export function removeBend() {
   if (ui.pick.kind === 'paths') { const i = ui.bend; ui.bend = null; return keepPath('straighten a path', ui.pick.item.pts.filter((_, n) => n !== i), ui.pick.item.width); }
   const { item } = ui.pick, i = ui.bend, pts = item.pts.filter((_, n) => n !== i);
   ui.bend = null;
-  change(ui.pick.kind === 'fences' ? 'straighten a fence' : `straighten ${item.name}`, () => { item.pts = pts; });
+  change(ui.pick.kind === 'fences' ? 'straighten a fence' : `${ui.pick.kind === 'areas' ? 'reshape' : 'straighten'} ${item.name}`, () => { item.pts = pts; });
 }
 
 // ------------------------------------------------------------ tree brush

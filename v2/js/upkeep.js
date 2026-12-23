@@ -1,7 +1,7 @@
 // Upkeep: lifts and buildings wear a little every day. Mechanics put it right overnight for everything in their reach,
 // and you choose when to overhaul something yourself or replace it. Nothing breaks unless it has been left for weeks.
-import { state } from './resort.js';
-import { LIFTS, BUILDINGS, specOf } from './data.js';
+import { state, ropeLine, liftPrice } from './resort.js';
+import { BUILDINGS, specOf } from './data.js';
 import { clamp } from './terrain.js';
 
 const LIFT = 0.08, HOUSE = 0.03, AGE = 0.012;      // wear added each day, and how fast things grow old
@@ -12,7 +12,7 @@ const cared = (b) => !BUILDINGS[b.type].bare && !b.due && !['parking', 'rack'].i
 /** @private Everything that wears. */
 export const things = () => [...state.lifts, ...state.buildings.filter(cared)];
 export const nameOf = (q) => (isLift(q) ? q.name : specOf(q).name);
-export const valueOf = (q) => (isLift(q) ? LIFTS[q.type].cost + LIFTS[q.type].perM * Math.hypot(q.x1 - q.x0, q.z1 - q.z0) : specOf(q).cost);
+export const valueOf = (q) => (isLift(q) ? liftPrice(q) : specOf(q).cost);
 // The shape something is in, in a word.
 export const shapeOf = (q) => { const w = q.wear || 0; return w < 0.25 ? 'Like new' : w < WORN ? 'Good' : w < 1 ? 'Worn' : isLift(q) || w < BROKEN ? 'Needs work' : 'Out of order'; };
 export const broken = (b) => !state.calm && !isLift(b) && (b.wear || 0) >= BROKEN;
@@ -20,7 +20,7 @@ export const broken = (b) => !state.calm && !isLift(b) && (b.wear || 0) >= BROKE
 export const charm = (b) => ((b.wear || 0) < WORN || state.calm ? 1 : (b.wear || 0) < 1 ? 0.8 : 0.5);
 
 const shops = () => state.buildings.filter((b) => b.type === 'workshop');
-const spots = (q) => (isLift(q) ? [[q.x0, q.z0], [(q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2], [q.x1, q.z1]] : [[q.x, q.z]]);
+const spots = (q) => (isLift(q) ? [...ropeLine(q), [(q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2]] : [[q.x, q.z]]);
 export const reached = (q) => shops().some((b) => spots(q).some(([x, z]) => Math.hypot(b.x - x, b.z - z) < specOf(b).reach));
 /** @private Old machinery can be kept going, but never quite like new. */
 const floor = (q) => clamp((q.old || 0) * 0.35, 0, 0.55);

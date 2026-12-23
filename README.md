@@ -63,7 +63,8 @@ Start on Granite Ridge or shape a new mountain from a seed. Later on you can buy
 | `js/resort.js` | What is built, and how lifts and trails connect |
 | `js/edit.js` | Dragging, reshaping, prices, undo and the tree brush |
 | `js/park.js` | Terrain parks: feature shapes, flight, scores and how skiers ride them |
-| `js/paths.js` | Walking paths, how guests find their way, and ski racks |
+| `js/areas.js` | Base and peak snow areas you outline |
+| `js/paths.js` | Walking paths, automatic or drawn, how guests find their way, and ski racks |
 | `js/draw.js` | Coloured strips for selections and sketches |
 | `js/skiers.js` | Skiers: lines, chairs, runs, food and mood |
 | `js/lenses.js` | Map views: traffic, mood, food, snow, steepness and TV cameras |

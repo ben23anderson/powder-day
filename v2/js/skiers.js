@@ -2,7 +2,7 @@
 // Each figure stands for FIG paying guests.
 import * as T from '../vendor/three.js';
 import { heightAt, clamp, lerp, rng } from './terrain.js';
-import { state, ropeAt, liftsNear } from './resort.js';
+import { state, ropeAt, spotAt, runsFrom, liftsNear, boardsAt, boardsMid } from './resort.js';
 import { ridePark } from './park.js';
 import { wayTo, doorOf, lineEnd, findRack, racks } from './paths.js';
 import { built, ridePrice, tramPrice, tramPull } from './economy.js';
@@ -34,7 +34,7 @@ const mood = (s, d, why, topic, item) => {
 export function clearCrowd() {
   Object.assign(crowd, { notes: {}, list: [], due: 0, joined: 0, scores: [], lineTime: 0, rides: 0, skied: 0, sampled: 0 });
   clearHeat(); clearPatrol(); clearDayCats();
-  for (const l of state.lifts) { l.queue = []; l.chairs.forEach((c) => { c.riders = []; }); }
+  for (const l of state.lifts) { l.queue = []; if (l.m) l.m.queue = []; l.chairs.forEach((c) => { c.riders = []; }); }
   for (const t of state.trails) { t.count = 0; t.hurt = 0; t.tally = { clean: 0, sketchy: 0, crash: 0 }; }
   for (const b of state.buildings) b.inside = b.served = 0;
 }
@@ -61,8 +61,10 @@ function walkTo(s, p, then, goal, speed = 9) { moveTo(s, p.x, p.z, speed, then, 
 function fit(s, t) { const d = Math.min(t.level, 2) - s.skill, f = (d === 0 ? 1 : d < 0 ? 0.45 : d === 1 ? 0.14 : 0.01) * (tooBig(t) ? 0.5 : t.style && s.skill && d <= 0 ? 1.4 : 1); return t.park && s.free ? Math.max(f, 0.3) * (1 + t.park.score / 14) : f; }
 /** @private The best park on the hill, which is what freestyle riders travel for. */
 const bestPark = () => Math.max(0, ...state.trails.filter((t) => t.open && !t.dead && t.park).map((t) => t.park.score));
-/** @private */
-const usable = (l) => (l.starts || []).filter(skiable);
+/** @private Open runs from where a lift, or its middle station, lets off. */
+const usable = (q) => (q.starts || []).filter(skiable);
+/** @private Every open run a lift can take someone to from where they board. */
+const reachable = (q) => (q.l ? usable(q.l) : runsFrom(q).filter(skiable));
 
 /** @private */
 function pickBy(list, weight) {
@@ -73,7 +75,7 @@ function pickBy(list, weight) {
 }
 
 // Seconds to clear a lift's line. Carriers are evenly spaced around the loop.
-export const lineWait = (l) => l.queue.length / LIFTS[l.type].seats * (l.len * 2 / l.chairs.length) / LIFTS[l.type].speed;
+export const lineWait = (l, q = l) => q.queue.length / LIFTS[l.type].seats * (l.len * 2 / l.chairs.length) / LIFTS[l.type].speed;
 /** @private Beginners love a carpet, park riders lap a rope tow, and everyone else wants a chair. */
 function appeal(s, l) {
   const def = LIFTS[l.type];
@@ -158,16 +160,19 @@ function notice(s) {
     mood(s, specOf(b).cheer * 0.6, 'This village looks lovely.', 'charm');
   }
 }
+/** @private A place in line at a middle station, clear of the cabins going by. */
+const besideMid = (l, back, side) => { const m = l.m, out = l.gauge + 9 + side; return [m.x + m.nx * out - m.dx * back, m.z + m.nz * out - m.dz * back]; };
 /** @private Choose a lift nearby: good runs off the top, short line at the bottom. */
 function toLift(s, reach = 420, onSnow = false) {
   if (spectate(s) || treat(s)) return;
   if (s.stroll) return outing(s);
   if (s.runs && !s.last && !s.test && !hungry(s) && rnd() < 0.05 && play(s, 260)) return;
-  const lifts = liftsNear(s.x, s.z, s.runs ? reach : 900).filter((l) => loading(l) && usable(l).length);
+  // Places to board: the bottom of a lift, or a middle station they've skied down to.
+  const far = s.runs ? reach : 900, lifts = liftsNear(s.x, s.z, far).filter(loading).flatMap((l) => [...(boardsAt(l, s.x, s.z, far) ? [l] : []), ...(s.runs && boardsMid(l, s.x, s.z) ? [l.m] : [])]).filter((q) => reachable(q).length);
   if (!lifts.length || (state.hour > 15.5 && !(s.late && nightOn())) || s.runs >= s.stay) return goHome(s);
-  const l = pickBy(lifts, (q) => Math.max(...usable(q).map((t) => fit(s, t))) / (1 + lineWait(q) * 0.065) ** 2 * appeal(s, q) * (hungry(s) ? lure(q.meal) : 1));
-  const join = () => { s.mode = 'queue'; s.lift = l; s.wait = 0; l.queue.push(s); };
-  if (onSnow) moveTo(s, l.x0 - l.dx * 16, l.z0 - l.dz * 16, 13, join, l); else walkTo(s, lineEnd(l), join, l, 11);
+  const q = pickBy(lifts, (p) => Math.max(...reachable(p).map((t) => fit(s, t))) / (1 + lineWait(p.l || p, p) * 0.065) ** 2 * appeal(s, p.l || p) * (hungry(s) ? lure((p.l || p).meal) : 1)), l = q.l || q;
+  const join = () => { s.mode = 'queue'; s.lift = l; s.from = q; s.wait = 0; q.queue.push(s); };
+  if (q === l.m) moveTo(s, ...besideMid(l, 0, 0), 13, join, l); else if (onSnow) moveTo(s, l.x0 - l.dx * 16, l.z0 - l.dz * 16, 13, join, l); else walkTo(s, lineEnd(l), join, l, 11);
 }
 
 /** @private One drink before the drive home, if a bar in the village has room. */
@@ -243,24 +248,28 @@ function startRun(s, t, at = 0, fresh = !at) {
   if (condition(t) === 0) mood(s, 2, `Powder on ${t.name}!`, 'powder', t);
 }
 
-/** @private Off the top of a lift. */
-function unload(s, l) {
+/** @private Off a lift, at its top or its middle station `q`. */
+function unload(s, l, q = l) {
   // Athletes warm up on the training run, if there is one from here.
-  if (s.athlete) { const t = l.starts.find((q) => q.event && q.open && !q.dead); if (t) return startRun(s, t, l.entry.get(t) || 0); s.mode = 'gone'; return; }
-  const lit = usable(l), runs = lit.length ? lit : l.starts.filter((t) => t.open && !t.dead);   // the last riders up still ski down in the dusk
-  s.x = l.x1 + l.dx * 6; s.z = l.z1 + l.dz * 6;
+  if (s.athlete) { const t = q.starts.find((r) => r.event && r.open && !r.dead); if (t) return startRun(s, t, q.entry.get(t) || 0); s.mode = 'gone'; return; }
+  const lit = usable(q), runs = lit.length ? lit : q.starts.filter((t) => t.open && !t.dead);   // the last riders up still ski down in the dusk
+  if (q === l) { s.x = l.x1 + l.top.dx * 6; s.z = l.z1 + l.top.dz * 6; } else { s.x = q.x - q.nx * (l.gauge + 6); s.z = q.z - q.nz * (l.gauge + 6); }
   if (!runs.length) return goHome(s);
   if (s.skill === 0 && !s.taught) {
     s.taught = true;
     if (l.type === 'carpet') mood(s, 5, `${l.name} is perfect for learning.`, 'taught', l);
     else if (!state.lifts.some((q) => q.type === 'carpet' && q.open)) mood(s, -3, 'I’d rather learn on a carpet than a chair.', 'learn', l);
   }
-  if (maybeEat(s)) { s.after = l; return; }
-  const t = pickBy(runs, (r) => fit(s, r) * (hungry(s) ? lure(r.meal[l.entry.get(r) || 0]) : 1) / (1 + r.count * 260 / (r.length * room(r))));
-  const at = l.entry.get(t) || 0;
+  if (maybeEat(s)) { s.after = q; return; }
+  const t = pickBy(runs, (r) => fit(s, r) * (hungry(s) ? lure(r.meal[q.entry.get(r) || 0]) : 1) / (1 + r.count * 260 / (r.length * room(r))));
+  const at = q.entry.get(t) || 0;
   moveTo(s, ...t.line[at], 11, () => startRun(s, t, at, true), t);
 }
 
+/** @private Whether a lift here would take someone anywhere. */
+const leads = (l, s) => (boardsAt(l, s.x, s.z) ? runsFrom(l) : l.starts).some(skiable);
+/** @private Glide across to the next run and keep going. */
+function carryOn(s, runs, q) { const r = pickBy(runs, (t) => fit(s, t)), at = q.entry.get(r) || 0; moveTo(s, ...r.line[at], 13, () => startRun(s, r, at, true), r); }
 /** @private Bottom of a run: join the next one, carry on from a summit, or head for a lift. */
 function finishRun(s) {
   const t = s.trail;
@@ -277,7 +286,10 @@ function finishRun(s) {
   if (t.count * 300 > t.length * room(t)) mood(s, -2, `${t.name} is packed.`, 'packed', t);
   if (t.into && t.into.trail.open) return startRun(s, t.into.trail, Math.max(1, t.into.at));
   const on = t.crest ? usable(t.crest).filter((q) => q !== t) : [];
-  if (on.length) { const r = pickBy(on, (q) => fit(s, q)); return startRun(s, r, t.crest.entry.get(r) || 0, true); }
+  if (on.length) return carryOn(s, on, t.crest);
+  // Runs that leave from the middle station or snow area this one ends at. Some ride up again instead, unless it's time to go down.
+  const more = t.on ? usable(t.on) : [];
+  if (more.length && (s.runs + 1 >= s.stay || state.hour > 15.4 || hungry(s) || rnd() < 0.5 || !liftsNear(s.x, s.z).some((l) => loading(l) && leads(l, s)))) return carryOn(s, more, t.on);
   s.runs++;
   if (maybeEat(s)) return;
   if (hungry(s) && t.meal[t.line.length - 1] > SKI_TO_EAT) mood(s, -4, 'Starving, and the closest lodge is a long way from here.', 'food', t);
@@ -352,30 +364,52 @@ export function sendRider(t, f, told) {
   startRun(s, t, Math.max(1, at));
 }
 
+/** @private Put people on a chair or cabin from the station `q`, and settle where each will get off. */
+function board(l, c, on, q) {
+  // Every ride pays, and a happy guest is worth more than a grumpy one. Short surface lifts charge less, and a tram has its own ticket.
+  const def = LIFTS[l.type], fare = def.tram ? tramPrice() : ridePrice(state.sold) * (def.surface ? 0.25 : 1), here = q === l && l.m ? usable(l.m) : [], up = usable(l);
+  for (const s of on) {
+    s.mode = 'ride'; s.seat = c.riders.length; c.riders.push(s);
+    if (s.athlete) { s.stop = l.starts.includes(state.event.trail) ? null : l.m; continue; }
+    s.stop = here.length && !up.includes(pickBy([...up, ...here], (t) => fit(s, t))) ? l.m : null;
+    crowd.rides++; crowd.lineTime += s.wait; state.today[def.tram ? 'tram' : 'tickets'] += FIG * fare * (0.4 + s.mood / 115);
+  }
+}
+
 /** @private Chairs circle the rope. Passing the bottom loads the line, passing the top lets riders off. */
 function runLift(l, dt) {
   const def = LIFTS[l.type], loop = l.len * 2, riding = l.chairs.some((c) => c.riders.length), move = (l.open || riding) && !state.night && state.hour < closing() - 0.2 ? def.speed * dt * (l.slowed ? 0.5 : 1) : 0;
   // A closed or reserved lift sends its line away and runs until everyone aboard is off.
-  if (!l.open || held(l) || reserved(l)) for (const s of l.queue.splice(0)) toLift(s);
+  if (!l.open || held(l) || reserved(l)) for (const s of [...l.queue.splice(0), ...(l.m ? l.m.queue.splice(0) : [])]) toLift(s);
   for (const c of l.chairs) {
     const was = c.d;
     c.d += move;
+    // Passing the middle station on the way up: some get off, and people waiting there take the room.
+    if (l.m && was < l.m.d && c.d >= l.m.d) {
+      const off = c.riders.filter((s) => s.stop === l.m && l.m.starts.some((t) => t.open && !t.dead));
+      c.riders = c.riders.filter((s) => !off.includes(s));
+      for (const s of off) unload(s, l, l.m);
+      if (loading(l)) board(l, c, l.m.queue.splice(0, def.seats - c.riders.length), l.m);
+    }
     if (was < l.len && c.d >= l.len) { for (const s of c.riders) unload(s, l); c.riders = []; }
     if (c.d >= loop) {
       c.d -= loop;
-      if (loading(l)) c.riders = l.queue.splice(0, def.seats);
-      else if (reserved(l) && l.open && !held(l)) { c.riders = athletes(l, def.seats); crowd.list.push(...c.riders); }
-      // Every ride pays, and a happy guest is worth more than a grumpy one. Short surface lifts charge less, and a tram has its own ticket.
-      const fare = def.tram ? tramPrice() : ridePrice(state.sold) * (def.surface ? 0.25 : 1);
-      c.riders.forEach((s, i) => { s.mode = 'ride'; s.seat = i; if (s.athlete) return; crowd.rides++; crowd.lineTime += s.wait; state.today[def.tram ? 'tram' : 'tickets'] += FIG * fare * (0.4 + s.mood / 115); });
+      // Seats are held back for people waiting further up, but never more than half.
+      if (loading(l)) board(l, c, l.queue.splice(0, l.m ? Math.max(Math.ceil(def.seats / 2), def.seats - l.m.queue.length) : def.seats), l);
+      else if (reserved(l) && l.open && !held(l)) { const all = athletes(l, def.seats); crowd.list.push(...all); board(l, c, all, l); }
     }
     const y = def.surface ? 0 : c.d < l.len ? ropeAt(l, c.d) : ropeAt(l, loop - c.d);
     c.riders.forEach((s) => {
       const side = l.gauge + (def.cabin ? 0 : (s.seat - (def.seats - 1) / 2) * 1.25);
-      s.x = l.x0 + l.dx * c.d + l.nx * side; s.z = l.z0 + l.dz * c.d + l.nz * side; s.y = def.surface ? heightAt(s.x, s.z) + 0.3 : y - 5.7;
-      s.yaw = Math.atan2(l.dx, l.dz); s.roll = 0;
+      [s.x, s.z, s.yaw] = spotAt(l, Math.min(c.d, l.len), side); s.y = def.surface ? heightAt(s.x, s.z) + 0.3 : y - 5.7;
+      s.roll = 0;
     });
   }
+  if (l.m) l.m.queue.forEach((s, i) => {
+    const [x, z] = besideMid(l, ((i / 3) | 0) * 3.6, (i % 3) * 2.4), k = Math.min(1, dt * 3);
+    s.x = lerp(s.x, x, k); s.z = lerp(s.z, z, k); s.y = heightAt(s.x, s.z); s.yaw = Math.atan2(l.m.dx, l.m.dz); s.roll = 0; s.wait += dt;
+    if (s.wait > 14) mood(s, -0.17 * dt, `This line at ${l.name} isn’t moving.`, 'line', l);
+  });
   l.queue.forEach((s, i) => {
     const col = i % 4 + ((i / 48) | 0) * 5, row = ((i % 48) / 4) | 0, back = 9 + row * 3.6, side = l.gauge + (col - 1.5) * 2.4;
     s.x = lerp(s.x, l.x0 - l.dx * back + l.nx * side, Math.min(1, dt * 3)); s.z = lerp(s.z, l.z0 - l.dz * back + l.nz * side, Math.min(1, dt * 3));
@@ -430,7 +464,7 @@ export function stepCrowd(dt, priceMood) {
       const pile = s.rack || s.dump;
       if (s.off_ && pile) walkTo(s, { x: pile.x, z: pile.z + 2 }, () => { gearUp(s); backOut(s); }, null); else { gearUp(s); backOut(s); }
     }
-    if (state.hour > DUSK && s.mode === 'queue' && !loading(s.lift)) { s.lift.queue.splice(s.lift.queue.indexOf(s), 1); goHome(s); }
+    if (state.hour > DUSK && s.mode === 'queue' && !loading(s.lift)) { s.from.queue.splice(s.from.queue.indexOf(s), 1); goHome(s); }
   }
   crowd.list = crowd.list.filter((s) => s.mode !== 'gone');
   crowd.sampled += dt;
@@ -442,7 +476,7 @@ export function sendAway(item) {
   for (const s of crowd.list) {
     const using = (['ski', 'down', 'hurt'].includes(s.mode) && s.trail === item) || (['queue', 'ride'].includes(s.mode) && s.lift === item) || (s.mode === 'inside' && s.in === item) || (s.mode === 'move' && s.goal === item);
     if (s.racer && using) { s.racer = null; s.leaving = true; s.mode = 'gone'; continue; }
-    if (s.after === item) s.after = null;
+    if (s.after && (s.after.l || s.after) === item) s.after = null;
     if (s.back?.t === item) s.back = null;
     if (s.rack?.b === item) s.rack = null;             // their skis turn up at the door
     if (s.table === item) { if (s.mode === 'inside') item.inside = 0; s.table = null; gearUp(s); }
@@ -485,10 +519,11 @@ export function drawCrowd(mesh, skis, byMood) {
   mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true;
   o.scale.setScalar(1);
   for (const l of state.lifts) {
-    const loop = l.len * 2, yaw = Math.atan2(l.dx, l.dz);
+    const loop = l.len * 2;
     l.chairs.forEach((c, i) => {
       const up = c.d < l.len, d = up ? c.d : loop - c.d, side = l.gauge * (LIFTS[l.type].tram ? (i ? 1 : -1) : up ? 1 : -1);   // each tram cabin keeps to its own rope
-      o.position.set(l.x0 + l.dx * d + l.nx * side, ropeAt(l, d) - (l.type === 'carpet' && !up ? 4 : 0), l.z0 + l.dz * d + l.nz * side); o.rotation.set(0, up ? yaw : yaw + Math.PI, 0); o.updateMatrix();
+      const [x, z, yaw] = spotAt(l, d, side);
+      o.position.set(x, ropeAt(l, d) - (l.type === 'carpet' && !up ? 4 : 0), z); o.rotation.set(0, up ? yaw : yaw + Math.PI, 0); o.updateMatrix();
       l.mesh.setMatrixAt(i, o.matrix);
     });
     l.mesh.instanceMatrix.needsUpdate = true;

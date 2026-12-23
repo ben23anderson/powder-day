@@ -94,8 +94,8 @@ function set(l, loud, pan = 0, name, ease = 0.15) {
 }
 /** @private The closest point on a lift's rope to the view. */
 function nearRope(l) {
-  const c = view.camera.position, k = clamp(((c.x - l.x0) * (l.x1 - l.x0) + (c.z - l.z0) * (l.z1 - l.z0)) / (l.len * l.len || 1), 0, 1);
-  return from(l.x0 + (l.x1 - l.x0) * k, l.z0 + (l.z1 - l.z0) * k, 150);
+  const c = view.camera.position;
+  return l.legs.map((g) => { const d = clamp((c.x - g.x) * g.dx + (c.z - g.z) * g.dz, 0, g.len); return from(g.x + g.dx * d, g.z + g.dz * d, 150); }).sort((a, b) => b.loud - a.loud)[0];
 }
 
 // Several times a second is plenty: the sound card smooths what falls between. `cats` are the snowcats at work.

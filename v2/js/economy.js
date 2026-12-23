@@ -1,7 +1,7 @@
 // Money and progress. One price per lift ride, one daily profit and loss, one bank loan.
 // Guests weigh your price against what the mountain offers. Their day sets your reputation,
 // and your reputation sets how many come back.
-import { state, countOf, openTrails, openedNext } from './resort.js';
+import { state, countOf, openTrails, openedNext, runsFrom } from './resort.js';
 import { crowd, FIG, averageMood, clearCrowd } from './skiers.js';
 import { LIFTS, BUILDINGS, specOf, STAGES, LAST } from './data.js';
 import { FLEET } from './models.js';
@@ -123,7 +123,7 @@ export function stepEconomy(dt) {
   if (state.hour < 16.5) {
     for (const l of state.lifts) if (l.open) state.today.lifts += LIFTS[l.type].run * open;
     for (const b of state.buildings) state.today.upkeep += specOf(b).run * open;
-  } else if (state.hour < closing()) for (const l of state.lifts) if (l.open && l.starts.some((t) => t.lit)) state.today.lifts += LIFTS[l.type].run * open;
+  } else if (state.hour < closing()) for (const l of state.lifts) if (l.open && runsFrom(l).some((t) => t.lit)) state.today.lifts += LIFTS[l.type].run * open;
   state.today.staff = wages() * clamp((state.hour - 8.5) / (closing() - 8.5), 0, 1);
   bank();
 }

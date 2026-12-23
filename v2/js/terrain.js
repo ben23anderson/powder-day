@@ -393,6 +393,12 @@ export function gradeTrail(line, width, map = terrain.h, held) {
   return moved;
 }
 
+// Level the ground inside an outline to a gentle slope, easing out to the natural hill. `far` gives how far a spot is outside it.
+export function gradeArea({ box, at }, far, map = terrain.h) {
+  const out = 26;
+  eachCell(box[0] - out, box[1] - out, box[2] + out, box[3] + out, (k, x, z) => { const d = far(x, z); if (d < out) map[k] = lerp(map[k], at(x, z), 1 - smooth(0, out, d)); });
+}
+
 // How sheltered each point is: gullies come out darker, ridges lighter.
 export function shade() {
   const { h, ao } = terrain, R = 6;

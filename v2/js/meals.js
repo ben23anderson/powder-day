@@ -1,5 +1,5 @@
 // Where guests eat. Food is only at lodges, so skiers plan their way to one: this works out how much skiing lies between any spot and the next meal.
-import { state, liftsNear } from './resort.js';
+import { state, liftsNear, runsFrom } from './resort.js';
 import { BUILDINGS } from './data.js';
 import { broken } from './upkeep.js';
 
@@ -33,7 +33,7 @@ export function planMeals() {
     more = false;
     for (const t of runs) {
       const { fed, lifts } = ends.get(t), last = t.line.length - 1;
-      let left = fed ? 0 : t.into?.trail.open ? t.into.trail.meal[t.into.at] : t.crest ? t.crest.meal : Math.min(Infinity, ...lifts.map((l) => l.meal));
+      let left = fed ? 0 : t.into?.trail.open ? t.into.trail.meal[t.into.at] : t.crest ? t.crest.meal : Math.min(Infinity, ...lifts.map((l) => l.meal), ...(t.on?.starts || []).map((q) => q.meal[0]));
       for (let i = last; i >= 0; i--) {
         if (i < last) left += t.step[i + 1];
         for (const f of t.forks) if (f.at === i) left = Math.min(left, f.trail.meal[0]);
@@ -41,8 +41,8 @@ export function planMeals() {
         if (left < t.meal[i] - 0.5) { t.meal[i] = left; more = true; }
       }
     }
-    for (const l of state.lifts) for (const t of l.starts) {
-      const d = runs.includes(t) ? t.meal[l.entry.get(t) || 0] : Infinity;
+    for (const l of state.lifts) for (const t of runsFrom(l)) {
+      const d = runs.includes(t) ? t.meal[l.entry.get(t) || l.m?.entry.get(t) || 0] : Infinity;
       if (d < l.meal - 0.5) { l.meal = d; more = true; }
     }
   }

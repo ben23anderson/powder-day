@@ -1,6 +1,6 @@
 // The mountain crews: snowcats that groom at night, ski patrol by day, and lights that keep runs open after dark.
 import { heightAt } from './terrain.js';
-import { state, openTrails } from './resort.js';
+import { state, openTrails, runsFrom } from './resort.js';
 import { specOf } from './data.js';
 import { featSpot } from './park.js';
 import { tooBig, trimmed } from './runs.js';
@@ -103,7 +103,7 @@ export function stepDayCats(dt) {
 // ------------------------------------------------------------ night skiing
 export const DUSK = 15.6;            // lifts without a lit run stop loading
 const LAST_RIDE = 20;
-const litFrom = (l) => l.open && (l.starts || []).some((t) => t.open && !t.dead && t.lit);
+const litFrom = (l) => l.open && runsFrom(l).some((t) => t.open && !t.dead && t.lit);
 export const nightOn = () => state.lifts.some(litFrom);
 export const closing = () => (nightOn() || state.event?.night ? 21 : 18.2);
 export const skiable = (t) => t.open && !t.dead && !roped(t) && (state.hour < DUSK || t.lit);

@@ -12,9 +12,17 @@ export const LIFTS = {
   six: { name: 'High-speed six-pack', seats: 6, speed: 12, gap: 36, cost: 160000, perM: 80, run: 4700, worth: 26, slow: 'slowSix', stage: 2 },
   slowEight: { name: 'Eight-pack', seats: 8, speed: 7, gap: 42, cost: 125000, perM: 75, run: 4000, worth: 21, swift: 'eight', stage: 2 },
   eight: { name: 'High-speed eight-pack', seats: 8, speed: 12, gap: 40, cost: 230000, perM: 105, run: 6200, worth: 31, slow: 'slowEight', stage: 2 },
-  gondola: { name: 'Gondola', note: 'Warm cabins', seats: 8, speed: 14, gap: 62, cost: 300000, perM: 120, run: 7800, worth: 38, cabin: true, stage: 2 },
+  slowGondola6: { name: '6-person gondola', note: 'Warm cabins. Can take a middle station', seats: 6, speed: 8, gap: 48, cost: 150000, perM: 75, run: 4300, worth: 23, cabin: true, mids: true, swift: 'gondola6', stage: 1 },
+  gondola6: { name: 'High-speed 6-person gondola', note: 'Warm cabins. Can turn at a middle station', seats: 6, speed: 14, gap: 58, cost: 240000, perM: 100, run: 6300, worth: 33, cabin: true, mids: true, slow: 'slowGondola6', stage: 2 },
+  slowGondola: { name: '8-person gondola', note: 'Warm cabins. Can take a middle station', seats: 8, speed: 8, gap: 50, cost: 200000, perM: 90, run: 5400, worth: 27, cabin: true, mids: true, swift: 'gondola', stage: 2 },
+  gondola: { name: 'High-speed 8-person gondola', note: 'Warm cabins. Can turn at a middle station', seats: 8, speed: 14, gap: 62, cost: 300000, perM: 120, run: 7800, worth: 38, cabin: true, mids: true, slow: 'slowGondola', stage: 2 },
+  slowGondola10: { name: '10-person gondola', note: 'Warm cabins. Can take a middle station', seats: 10, speed: 8, gap: 52, cost: 270000, perM: 110, run: 6700, worth: 31, cabin: true, mids: true, swift: 'gondola10', stage: 2 },
+  gondola10: { name: 'High-speed 10-person gondola', note: 'Warm cabins. Can turn at a middle station', seats: 10, speed: 14, gap: 64, cost: 400000, perM: 145, run: 9700, worth: 44, cabin: true, mids: true, slow: 'slowGondola10', stage: 2 },
   tram: { name: 'Aerial tram', note: 'Two cabins of 100. Sells its own ticket', seats: 25, speed: 22, cost: 600000, perM: 200, run: 11500, worth: 50, cabin: true, tram: true, stage: 3 }
 };
+
+// What a gondola's middle station costs. People get on and off there, and a high-speed one can turn.
+export const MID = 60000;
 
 // `seats` limits a food stop, `beds` a hotel, `cars` a parking lot. `r` is the pad graded beneath it, `reach` how far a crew works from it.
 // `play` is how many visits an attraction can take in a day and `eve` how many people a village building serves in an evening, each paying `fee`.
@@ -71,7 +79,7 @@ export const BUILDINGS = {
   shed: { group: 'crew', name: 'Snowcat shed', tiers: ['Snowcat shed', 'Snowcat garage', 'Grooming center'], note: 'Snowcats are bought separately', cost: 15000, run: 250, r: 15, bays: 3, reach: 500, worth: 1 },
   patrol: { group: 'crew', name: 'Patrol hut', tiers: ['Patrol post', 'Patrol hut', 'Patrol station'], note: 'Patrollers reach injured guests nearby', cost: 20000, run: 900, r: 10, teams: 2, reach: 400, worth: 3 }
 };
-export const GROUPS = { base: 'Base', food: 'Food', stay: 'Lodging', crew: 'Crews', fun: 'Attractions', village: 'Village', decor: 'Decorations', fence: 'Fences', show: 'Event venue', fans: 'Fan village', teams: 'Athletes', landmark: 'Landmarks' };
+export const GROUPS = { base: 'Base', path: 'Paths', area: 'Snow areas', food: 'Food', stay: 'Lodging', crew: 'Crews', fun: 'Attractions', village: 'Village', decor: 'Decorations', fence: 'Fences', show: 'Event venue', fans: 'Fan village', teams: 'Athletes', landmark: 'Landmarks' };
 
 // Fences are drawn point to point and priced by the metre.
 export const FENCES = {

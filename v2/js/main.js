@@ -629,6 +629,7 @@ const act = {
     change(`turn the ${specOf(b).name.toLowerCase()}`, () => { b.rot += by; });
   },
   // Keep a lift for athletes while an event is on, as long as guests still have another.
+  along() { ui.along = !ui.along; drawTray(); toast(ui.along ? 'Drag a station and the runs that meet it come along.' : 'Drag a station and the runs stay where they are.'); },
   reserve(v) {
     const l = state.lifts[v];
     if (!l.event && !state.lifts.some((q) => q !== l && q.open && !q.event && leadsOn(q))) return toast('Guests need at least one other lift to ride.');
@@ -698,7 +699,8 @@ const act = {
   lens(v) { ui.lens = v || null; paintLens(ui.lens); drawLegend(); drawRibbons(); labelNumbers(); if (v && innerWidth <= 860) setTool('look'); else drawTray(); },
   labels(v) { ui.labels = v; makeLabels(); drawTray(); },
   camera(v) { const s = land.summit; ({ front: () => flyTo(20, 120, 1500, 0.34, 0), above: () => flyTo(20, 60, 60, 26, 0), village: () => flyTo(PLAZA.x, PLAZA.z, 250, 0.45, -0.4, PLAZA.rot), summit: () => flyTo(s[0], s[1] + 60, 380, 0.4, 0.5) })[v](); },
-  look(v, k) { const q = state[k][v]; if (ui.tool !== 'look') setTool('look'); pick(k, q); if (k === 'buildings') lookAt(q.x, q.z, 210); else if (k === 'lifts') lookAt((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2, Math.max(180, q.len * 1.15)); else { const p = q.line[(q.line.length / 2) | 0]; lookAt(p[0], p[1], Math.max(380, q.length * 0.8)); } },
+  look(v, k) { const q = state[k][v]; if (ui.tool !== 'look') setTool('look'); pick(k, q); if (k === 'buildings') lookAt(q.x, q.z, 210); else if (k === 'lifts') lookAt(q.x0 * 0.68 + q.x1 * 0.32, q.z0 * 0.68 + q.z1 * 0.32, Math.max(200, q.len * 1.9));   // low on the lift, so its card doesn't cover the bottom station
+    else { const p = q.line[(q.line.length / 2) | 0]; lookAt(p[0], p[1], Math.max(380, q.length * 0.8)); } },
   toggle(v, k) { state[k][v].open = !state[k][v].open; drawRibbons(); drawPanel(); },
   groom(v) { state.trails[v].groom = !state.trails[v].groom; drawPanel(); const why = groomPlan().missed.get(state.trails[v]); toast(why || (state.trails[v].style ? (state.trails[v].groom ? 'The snowcats will trim it when the bumps get too big.' : 'The bumps will keep growing.') : state.trails[v].groom ? 'The snowcats will groom it tonight.' : 'Left natural from tonight.')); },
   snow() { state.snowmaking = !state.snowmaking; drawPanel(); },

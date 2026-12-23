@@ -15,8 +15,8 @@ import { writeSave } from './saves.js';
 import { LIFTS, BUILDINGS, PLAZA, CHALETS, RESORTS, fullLevel } from './data.js';
 
 export const state = { lifts: [], trails: [], buildings: [] };
-const JOIN = 45;                     // metres within which a run meets a lift top or another run
-const REACH = 150;                   // metres skiers will glide from a run's end to a lift
+export const JOIN = 45;                   // metres within which a run meets a lift top or another run
+export const REACH = 150;                 // metres skiers will glide from a run's end to a lift
 const near = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 
 // What a save holds. It is written after every change, every hour and every night.

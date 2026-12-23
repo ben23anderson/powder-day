@@ -7,7 +7,7 @@ import { GROUPS, spec, specOf, LIFTS, BUILDINGS, LEVELS, STAGES } from './data.j
 import { LENSES, condition, conditionName } from './lenses.js';
 import { planMeals, broughtBy } from './meals.js';
 import { RUNS, runOf } from './runs.js';
-import { liftPrice, lightPrice, trailPrice } from './edit.js';
+import { liftPrice, lightPrice, trailPrice, meeting } from './edit.js';
 import { CAT, catCount, catWork, catFor, dayPrice, dayMinutes, groomPlan, groomedShare, nightOn, patrol, patrolShare, patrolled, parkCover } from './ops.js';
 import { nextLine, eventsPage, starsHtml, seasonHtml, eventResult, tomorrowHtml } from './season-ui.js';
 import { stars, held, SEASON, EVENTS, planned, standsFor } from './events.js';
@@ -301,6 +301,7 @@ function pickHtml({ kind, item }) {
     if (kind === 'lifts') chips += gripHtml(item.type, price);
     if (ui.bend != null) acts.push('<button class="main" data-do="removeBend">Remove this bend</button>');
     acts.push(`<button data-do="pickOpen" class="${item.open ? 'on' : ''}">${item.open ? 'Open' : 'Closed'}</button>`);
+    if (kind === 'lifts' && (meeting(item, 0).length || meeting(item, 1).length)) acts.push(`<button data-do="along" class="${ui.along ? 'on' : ''}" aria-pressed="${!!ui.along}">${ui.along ? 'Runs move with it' : 'Runs stay put'}</button>`);
     if (kind === 'lifts' && (item.event || planned())) acts.push(`<button data-do="reserve" data-v="${state.lifts.indexOf(item)}" class="${item.event ? 'on' : ''}" aria-pressed="${!!item.event}">For event only</button>`);
     if (kind === 'trails') acts.push(item.style === 'glade' ? '' : `<button data-do="pickGroom" class="${item.groom ? 'on' : ''}">${item.style ? (item.groom ? 'Trimmed when too big' : 'Never trimmed') : item.groom ? 'Groomed nightly' : 'Left natural'}</button>`, `<button data-do="light" class="${item.lit ? 'on' : ''}" aria-pressed="${!!item.lit}">${item.lit ? `Lit until 9 PM. Remove, +${money(lightPrice(item.line))}` : `Add lights, ${money(lightPrice(item.line))}`}</button>`);
   }

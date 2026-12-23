@@ -4,7 +4,7 @@
 import * as T from '../vendor/three.js';
 import { heightAt, curve, trailProfile, lerp } from './terrain.js';
 import { view, pickGround, plantForest } from './scene.js';
-import { state, save, steepest, liftTopNear, liftsNear, onTrail } from './resort.js';
+import { state, save, steepest, JOIN, REACH, liftTopNear, liftsNear, onTrail } from './resort.js';
 import { sendAway } from './skiers.js';
 import { CAT, LIGHTS } from './ops.js';
 import { LIFTS, BUILDINGS, LEVELS, specOf } from './data.js';
@@ -128,6 +128,12 @@ export function trailRibbon(f, width) {
 export function snapTop(p) { const l = liftTopNear(p.x, p.z, 55); return l ? { x: l.x1 + l.dx * 4 + l.nx * 14, z: l.z1 + l.dz * 4 + l.nz * 14 } : p; }
 
 // ------------------------------------------------------------ handles
+/** @private */
+const names = (list) => new Intl.ListFormat('en').format(list.map((t) => t.name));
+// Runs that start at a lift's top station (end 1) or finish at its bottom one (end 0).
+export const meeting = (l, end, reach = end ? JOIN : REACH) => state.trails.filter((t) => { const q = t.pts[end ? 0 : t.pts.length - 1]; return Math.hypot(q[0] - l['x' + end], q[1] - l['z' + end]) <= reach; });
+/** @private Whether a run would still meet a station put here. Riders can also be let off beside a run, partway down. */
+const touches = (t, end, x, z) => (end ? t.line.slice(0, -6) : t.line.slice(-1)).some((q) => Math.hypot(q[0] - x, q[1] - z) < (end ? JOIN : REACH));
 let grips = [], draft = null, layer;
 export const sketchGrip = { pts: null, moved: null };   // main lends its half-drawn line, so its points drag too
 
@@ -239,18 +245,15 @@ function drag(p) {
   } else if (kind === 'lifts') {
     const end = String(g.i), l = { x0: item.x0, z0: item.z0, x1: item.x1, z1: item.z1 }, dx = p.x - l['x' + end], dz = p.z - l['z' + end];
     l['x' + end] = p.x; l['z' + end] = p.z;
-    // Trails that meet this station come along with it.
-    draft.carry = state.trails.flatMap((t) => {
-      const i = g.i ? 0 : t.pts.length - 1, q = t.pts[i];
-      if (Math.hypot(q[0] - item['x' + end], q[1] - item['z' + end]) > (g.i ? 45 : 60)) return [];
-      return [{ t, pts: t.pts.map((c, n) => (n === i ? [c[0] + dx, c[1] + dz] : c.slice())) }];
-    });
+    // Runs that meet this station stay where they are, unless you asked for them to come along.
+    draft.carry = ui.along ? meeting(item, g.i, g.i ? JOIN : 60).map((t) => { const i = g.i ? 0 : t.pts.length - 1; return { t, pts: t.pts.map((c, n) => (n === i ? [c[0] + dx, c[1] + dz] : c.slice())) }; }) : [];
+    draft.lost = meeting(item, g.i).filter((t) => !draft.carry.some((c) => c.t === t) && !touches(t, g.i, p.x, p.z));
     draft.bad = liftProblem({ x: l.x0, z: l.z0 }, { x: l.x1, z: l.z1 }, item.type) || (heightAt(l.x0, l.z0) > heightAt(l.x1, l.z1) ? 'The top station has to be higher.' : '');
     out.add(ribbon(curve([[l.x0, l.z0], [l.x1, l.z1]]), 6, () => (draft.bad ? '#d93f12' : '#123f36')));
     price = liftPrice(item.type, l.x0, l.z0, l.x1, l.z1) - liftPrice(item.type, item.x0, item.z0, item.x1, item.z1);
     for (const c of draft.carry) { const f = trailFacts(c.pts, c.t.width, c.t); out.add(trailRibbon(f, c.t.width * 0.6)); price += f.price - trailPrice(curve(c.t.pts), c.t.width, c.t.style); if (f.bad) draft.bad ||= `${c.t.name} would have to run uphill.`; }
     draft.ends = l;
-    note = `${Math.round(Math.hypot(l.x1 - l.x0, l.z1 - l.z0) * 3.281).toLocaleString('en-US')} ft long, ${Math.round((heightAt(l.x1, l.z1) - heightAt(l.x0, l.z0)) * 3.281).toLocaleString('en-US')} ft of vertical.${draft.carry.length ? ` ${new Intl.ListFormat('en').format(draft.carry.map((c) => c.t.name))} will follow.` : ''}`;
+    note = `${Math.round(Math.hypot(l.x1 - l.x0, l.z1 - l.z0) * 3.281).toLocaleString('en-US')} ft long, ${Math.round((heightAt(l.x1, l.z1) - heightAt(l.x0, l.z0)) * 3.281).toLocaleString('en-US')} ft of vertical.${draft.carry.length ? ` ${new Intl.ListFormat('en').format(draft.carry.map((c) => c.t.name))} will follow.` : ''}${draft.lost.length ? ` ${names(draft.lost)} won’t ${g.i ? 'start from' : 'lead back to'} it anymore.` : ''}`;
   } else if (g.kind === 'turn') {
     const step = Math.PI / 24, r = BUILDINGS[item.type].r + 7;
     draft.rot = Math.round(Math.atan2(p.x - item.x, p.z - item.z) / step) * step;
@@ -284,7 +287,10 @@ function drop() {
   finish();
   if (kind === 'paths') keepPath('bend a path', d.pts, item.width);
   else if (kind === 'trails') change(`${g.kind === 'plus' ? 'bend' : 'reshape'} ${item.name}`, () => { item.pts = d.pts; });
-  else if (kind === 'lifts') change(`move ${item.name}`, () => { Object.assign(item, d.ends); for (const c of d.carry) c.t.pts = c.pts; });
+  else if (kind === 'lifts') {
+    change(`move ${item.name}`, () => { Object.assign(item, d.ends); for (const c of d.carry) c.t.pts = c.pts; });
+    if (d.lost.length) toast(`${names(d.lost)} stayed put and no longer ${d.lost.length > 1 ? 'meet' : 'meets'} ${item.name}.`);
+  }
   else if (g.kind === 'turn') change(`turn the ${specOf(item).name.toLowerCase()}`, () => { item.rot = d.rot; });
   else change(`move the ${specOf(item).name.toLowerCase()}`, () => { item.x = g.x; item.z = g.z; });
 }

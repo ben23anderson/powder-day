@@ -9,7 +9,14 @@ const lamp = std({ roughness: 0.4, emissive: '#ffe3b0', emissiveIntensity: 0.15 
 export const panes = std({ roughness: 0.12, metalness: 0.4, emissive: '#ffb765', emissiveIntensity: 0 });
 // Few materials, so few draws. Everything painted, wooden or snowy shares one with the simple models.
 const MAT = { steel: metal, dark: metal, glass, win: panes, lamp, fire: std({ roughness: 1, emissive: '#ff5a0a', emissiveIntensity: 1 }) };
-export function kitLight(night) { lamp.emissiveIntensity = 0.15 + night * 2.2; panes.emissiveIntensity = night * 1.1; }
+// A plain sky and snow for metal and glass to reflect.
+export function kitSky(renderer) {
+  const s = new T.Scene(), ball = new T.SphereGeometry(50, 16, 12), p = ball.attributes.position, c = [], hi = new T.Color('#5b95d6'), low = new T.Color('#e6eef6'), snow = new T.Color('#cfd8e2');
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i) / 50, k = y < 0 ? snow : low.clone().lerp(hi, y ** 0.6); c.push(k.r, k.g, k.b); }
+  ball.setAttribute('color', new T.Float32BufferAttribute(c, 3)); s.add(new T.Mesh(ball, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide })));
+  const map = new T.PMREMGenerator(renderer).fromScene(s, 0.02).texture; for (const m of [metal, glass, panes]) m.envMap = map;
+}
+export function kitLight(night) { for (const m of [metal, glass, panes]) m.envMapIntensity = 0.9 - night * 0.75; lamp.emissiveIntensity = 0.15 + night * 2.2; panes.emissiveIntensity = night * 1.1; }
 export const PHONE = Math.min(innerWidth, innerHeight) < 600;
 const V = (a) => new T.Vector3(...a), tone = new T.Color();
 

@@ -6,7 +6,8 @@ import { skierMesh, skiMesh, catModel, eventModel, windows, glow } from './model
 import { rideTrack } from './coaster.js';
 import { overhaul, replace, wornOut, nameOf } from './upkeep.js';
 import { fenceProblem, fenceLength, fencePrice, fenceModel, runFences, along as fenceSpots } from './fences.js';
-import { kitLight } from './kit.js';
+import { kitLight, kitSky } from './kit.js';
+import { lessDetail, readyDetail } from './detail.js';
 import { buildingModel, STYLES } from './buildings.js';
 import { state, loadSaved, save, rebuild, buyPeak, peakPrice, openTrails, onTrail, leadsOn, ropeLine, liftPrice, steepest, JOIN } from './resort.js';
 import { flat, wild, runOf } from './runs.js';
@@ -104,7 +105,9 @@ function easeOff(dt) {
   if (slow < 2.5) return;
   sharp ||= view.renderer.getPixelRatio();
   slow = 0;
-  if (sharp > 0.8) { sharp = Math.max(0.8, sharp * 0.8); view.renderer.setPixelRatio(sharp); }
+  // The sharpest pixels go first, then far-off detail. The picture never gets so soft that signs blur.
+  if (sharp > 1.3) { sharp = Math.max(1.3, sharp * 0.85); view.renderer.setPixelRatio(sharp); }
+  else if (!lessDetail() && sharp > 1) { sharp = 1; view.renderer.setPixelRatio(1); }
 }
 /** @private Run the day as fast as the device can, and stop for anything the player should see. */
 function skipOn() {
@@ -182,6 +185,13 @@ function showEvent() {
   if (v && !v.over && (!v.trail || state.trails.includes(v.trail))) { view.show = eventModel(v, PLAZA, standsFor(v.trail)); view.scene.add(view.show); }
   view.shadowAge = 99;
 }
+const down = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+/** @private Where a ray first meets a building. */
+function solid(ray) {
+  const hits = [];
+  for (const b of state.buildings) if (b.model && ray.ray.distanceSqToPoint(b.model.position) < 4900) ray.intersectObjects(b.model.userData.simple, true, hits);
+  return hits.length ? hits.reduce((a, q) => (q.distance < a.distance ? q : a)).point : null;
+}
 /** @private */
 function moveCamera(dt) {
   const { camera, controls } = view, ease = 1 - Math.exp(-dt * 2.6);
@@ -199,11 +209,14 @@ function moveCamera(dt) {
     if (camera.position.distanceTo(goal.pos) < 4) goal.on = false;
   }
   controls.update(dt);
-  const floor = heightAt(camera.position.x, camera.position.z) + 9;
+  const floor = heightAt(camera.position.x, camera.position.z) + 4;
   if (Math.abs(camera.position.x) < HALF && Math.abs(camera.position.z) < HALF && camera.position.y < floor) camera.position.y = floor;
-  // Lift the view over a building instead of ending up inside it.
-  const near = state.buildings.find((b) => b.model && Math.hypot(b.x - camera.position.x, b.z - camera.position.z) < BUILDINGS[b.type].r + 3);
-  if (near) { const top = near.model.userData.top ??= new T.Box3().setFromObject(near.model).max.y + 5; if (camera.position.y < top) { camera.position.y = lerp(camera.position.y, top, 1 - Math.exp(-dt * 6)); camera.lookAt(controls.target); } }
+  // Lift the view over a roof instead of ending up inside a building.
+  down.ray.origin.set(camera.position.x, camera.position.y + 90, camera.position.z);
+  const roof = solid(down);
+  if (roof && camera.position.y < roof.y + 3) { camera.position.y = lerp(camera.position.y, roof.y + 3, 1 - Math.exp(-dt * 8)); camera.lookAt(controls.target); }
+  const close = clamp(camera.position.distanceTo(controls.target) * 0.02, 0.8, 4);      // see things right in front of you when you're near, and stay steady from afar
+  if (Math.abs(camera.near - close) > 0.1) { camera.near = close; camera.updateProjectionMatrix(); }
 }
 
 // ------------------------------------------------------------ labels
@@ -906,7 +919,7 @@ const act = {
   },
   lens(v) { ui.lens = v || null; paintLens(ui.lens); drawLegend(); drawRibbons(); labelNumbers(); if (v && innerWidth <= 860) setTool('look'); else drawTray(); },
   labels(v) { ui.labels = v; makeLabels(); drawTray(); },
-  camera(v) { const s = land.summit; ({ front: () => flyTo(0, 100, 2500, 0.42, 0), above: () => flyTo(0, 60, 95, 26, 0), village: () => flyTo(PLAZA.x, PLAZA.z, 250, 0.45, -0.4, PLAZA.rot), summit: () => flyTo(s[0], s[1] + 60, 380, 0.4, 0.5) })[v](); },
+  camera(v) { const s = land.summit; ({ front: () => flyTo(0, 100, 2500, 0.42, 0), above: () => flyTo(0, 60, 95, 26, 0), village: () => flyTo(PLAZA.x, PLAZA.z, 150, 0.42, -0.4, PLAZA.rot), summit: () => flyTo(s[0], s[1] + 60, 380, 0.4, 0.5) })[v](); },
   look(v, k) { const q = state[k][v]; if (ui.tool !== 'look') setTool('look'); pick(k, q); if (k === 'buildings') lookAt(q.x, q.z, 210); else if (k === 'lifts') lookAt(q.x0 * 0.68 + q.x1 * 0.32, q.z0 * 0.68 + q.z1 * 0.32, Math.max(200, q.len * 1.9));   // low on the lift, so its card doesn't cover the bottom station
     else { const p = q.line[(q.line.length / 2) | 0]; lookAt(p[0], p[1], Math.max(380, q.length * 0.8)); } },
   toggle(v, k) { state[k][v].open = !state[k][v].open; drawRibbons(); drawPanel(); },
@@ -973,6 +986,7 @@ function start(what) {
   if (d) loadSaved(d); else if (what !== undefined) demoResort(what, undefined, ['First season', 'Season four', 'Season ten'][what]); else Object.assign(state, { waiting: true, guide: { step: 0 } });
   state.slot = id || newId(); ui.last = null; ui.menu = null;
   document.body.classList.remove('intro', 'panel', 'night');
+  readyDetail(PLAZA.x, PLAZA.z, 1500);
   if (state.waiting) openDay(); else if (d?.day) resume(d.day); else { openDay(); warmUp(); }
   showEvent(); ui.playing = true; ui.moved = 0; ui.event = ui.perk = null; savedHour = Math.floor(state.hour);
   if (!d) store();
@@ -980,7 +994,7 @@ function start(what) {
   makeLabels(); setTool('look'); drawTop(); drawSpeed(); drawPanel();
   if (state.night) { document.body.classList.add('night'); drawReport(); startCats(); }
   view.camera.position.set(-420, 560, 1700); view.controls.target.set(0, 180, 60);
-  flyTo(PLAZA.x - 200 * Math.sin(PLAZA.rot), PLAZA.z - 200 * Math.cos(PLAZA.rot), 900, 0.5, -0.2, PLAZA.rot);
+  flyTo(PLAZA.x - (state.buildings.length ? 30 : 200) * Math.sin(PLAZA.rot), PLAZA.z - (state.buildings.length ? 30 : 200) * Math.cos(PLAZA.rot), state.buildings.length ? 330 : 900, 0.42, -0.2, PLAZA.rot);     // a resort opens on its village, bare ground on the mountain
 }
 
 /** @private Run the first part of the morning so the mountain is already alive when you arrive. */
@@ -1005,7 +1019,7 @@ const breathe = () => new Promise((r) => setTimeout(r, 30));
 /** @private */
 async function boot() {
   await breathe();
-  setupScene($('view'));
+  setupScene($('view')); kitSky(view.renderer); view.controls.solid = solid;
   buildGround();
   sketch = { pts: [], hover: null, group: new T.Group() };
   ui.brush = 40; setupEdit(reshape);

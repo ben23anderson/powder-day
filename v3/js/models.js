@@ -2,9 +2,11 @@
 import * as T from '../vendor/three.js';
 import { heightAt, rng } from './terrain.js';
 import { LIFTS, specOf } from './data.js';
-import { addDetail } from './detail.js';
+import { addDetail, FINE } from './detail.js';
 import { fineLift, paintOf } from './finelift.js';
+import { PHONE } from './kit.js';
 import { snowcat } from './machinekit.js';
+import { plazaKit, lanternKit, archKit, gear } from './gearkit.js';
 
 export const SEAT = 1.25;            // width of a seat on a chairlift
 export const SNOW = '#eef3f8', TIMBER = '#7a4f33', DARK = '#3b2a20', STONE = '#6f6c6a', PLASTER = '#d9cdbb', STEEL = '#59656e', GLASS = '#24343f';
@@ -42,17 +44,17 @@ export function plazaModel() {
   const fire = new T.Mesh(new T.ConeGeometry(1.7, 3.4, 7), new T.MeshBasicMaterial({ color: '#ff9a3d', toneMapped: false }));
   fire.position.y = 2.6;
   g.add(body, fire);
+  addDetail({ simple: [body], group: g, spots: [g.position], make: () => plazaKit().build(1.7) });
   return g;
 }
 
 export function lampPosts(spots) {
   const post = T.mergeGeometries([box(0.25, 5, 0.25, DARK, 0, 0, 0), box(0.9, 0.2, 0.9, SNOW, 0, 5.9, 0)]), bulb = box(0.7, 0.9, 0.7, GLASS, 0, 5, 0);
   const g = new T.Group(), o = new T.Object3D();
-  for (const [geo, mat] of [[post, solid], [bulb, windows]]) {
-    const m = new T.InstancedMesh(geo, mat, spots.length);
-    spots.forEach((p, i) => { o.position.set(p.x, p.y, p.z); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
-    m.frustumCulled = false; g.add(m);
-  }
+  const all = ([geo, mat]) => { const m = new T.InstancedMesh(geo, mat, spots.length); spots.forEach((p, i) => { o.position.set(p.x, p.y, p.z); o.updateMatrix(); m.setMatrixAt(i, o.matrix); }); m.frustumCulled = false; return m; };
+  const simple = [[post, solid], [bulb, windows]].map(all);
+  g.add(...simple);
+  if (spots.length) addDetail({ simple, group: g, spots, make: () => lanternKit().geos(1.6).map(all) });
   return g;
 }
 
@@ -162,7 +164,7 @@ export function liftModel(lift) {
   lift.mesh = new T.InstancedMesh(chairGeometry(lift), solid, lift.chairs.length);
   lift.mesh.castShadow = true; lift.mesh.frustumCulled = false;
   g.add(lift.mesh);
-  addDetail({ simple: [body, lift.mesh], group: g, spots: lift.wires[0].filter((_, i) => i % 12 === 0).map(([x, y, z]) => ({ x, y, z })), reach: 420, make: () => fineLift(lift) });
+  addDetail({ simple: [body, lift.mesh], group: g, spots: lift.wires[0].filter((_, i) => i % 12 === 0).map(([x, y, z]) => ({ x, y, z })), make: () => fineLift(lift) });
   return g;
 }
 
@@ -171,9 +173,9 @@ export const FLEET = 1800;           // most skier figures drawn at once
 
 // Skiers are drawn about twice life size so you can read them from across the valley. Colours are set as they are drawn.
 export function skierMesh() {
-  // About 30 triangles each: a jacket and a helmet. Skis are drawn on their own, because guests leave them at racks.
+  // Under 50 triangles each on a phone: a jacket and a helmet. Skis are drawn on their own, because guests leave them at racks.
   const g = T.mergeGeometries([
-    part(new T.CylinderGeometry(0.62, 0.42, 2.9, 5), '#ffffff', 0, 1.6, 0), part(new T.OctahedronGeometry(0.55), '#2a3238', 0, 3.5, 0.1)
+    part(new T.CylinderGeometry(0.62, 0.42, 2.9, 7), '#ffffff', 0, 1.6, 0), part(new T.IcosahedronGeometry(0.58, PHONE ? 0 : 1), '#2a3238', 0, 3.45, 0.05)
   ]);
   const m = new T.InstancedMesh(g, solid, FLEET);
   m.instanceColor = new T.InstancedBufferAttribute(new Float32Array(FLEET * 3), 3);
@@ -217,14 +219,11 @@ export function catModel() {
 // ------------------------------------------------------------ events
 /** @private A small stand full of people in bright jackets, in two halves that take turns to jump. */
 function stand(x, z, yaw, seats = 60) {
-  const g = new T.Group(), body = [], fans = [[], []];
-  for (let r = 0; r < 5; r++) body.push(box(24, 1 + r * 1.1, 1.8, r % 2 ? '#8f989d' : '#aeb7bb', 0, 0, -r * 1.8));
-  body.push(box(25, 1.4, 0.3, '#d93f12', 0, 0, 1.1));
+  const g = new T.Group(), fans = [[], []], frame = gear('stands', 1).build(FINE);
+  frame.position.z = -4.5; g.add(frame);
   for (let i = 0; i < seats; i++) { const r = i % 5, fx = ((i / 5 | 0) + 0.5) / (seats / 5) * 23 - 11.5; fans[i % 2].push(box(0.9, 1.6, 0.8, JACKETS[(i * 7) % JACKETS.length], fx, 1 + r * 1.1, -r * 1.8), box(0.6, 0.6, 0.6, '#e8c3a4', fx, 2.6 + r * 1.1, -r * 1.8)); }
-  g.add(new T.Mesh(T.mergeGeometries(body), solid));
   g.userData.fans = fans.map((f) => { const m = new T.Mesh(T.mergeGeometries(f), solid); g.add(m); return m; });
   g.position.set(x, heightAt(x, z), z); g.rotation.y = yaw;
-  g.traverse((m) => { m.castShadow = m.isMesh; });
   return g;
 }
 /** @private A full house for a stand the player built. */
@@ -238,8 +237,8 @@ function fansIn(b) {
 /** @private An arch across a run, with a banner. */
 function arch(t, i, color) {
   const [x, z] = t.line[i], [bx, bz] = t.line[Math.min(t.line.length - 1, i + 1)], [ax, az] = t.line[Math.max(0, i - 1)], w = t.width * 0.8;
-  const m = new T.Mesh(T.mergeGeometries([box(1.2, 11, 1.2, color, -w / 2, -1, 0), box(1.2, 11, 1.2, color, w / 2, -1, 0), box(w + 1.2, 3, 1.4, color, 0, 8, 0), box(w * 0.7, 1.4, 1.6, '#ffffff', 0, 8.8, 0)]), solid);
-  m.position.set(x, heightAt(x, z), z); m.rotation.y = Math.atan2(bx - ax, bz - az); m.castShadow = true;
+  const m = archKit(w, color, i < 3 ? 'START' : 'FINISH').build(FINE);
+  m.position.set(x, heightAt(x, z), z); m.rotation.y = Math.atan2(bx - ax, bz - az);
   return m;
 }
 // Everything put up for an event: gates and arches on a race run, stands where the action is, or a stage in the village.

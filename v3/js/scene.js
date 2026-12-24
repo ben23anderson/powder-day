@@ -5,6 +5,7 @@ import { cameraControls } from './camera.js';
 import { terrain, land, lineAt, SIZE, N, CELL, HALF, V, FAR_CELL, heightAt, gradeAt, shape, noise, rng, clamp, lerp, smooth, grip, share } from './terrain.js';
 import { outBy } from './areas.js';
 import { stepDetail } from './detail.js';
+import { PHONE } from './kit.js';
 
 const MAP = 1440;                    // the surface texture is this many pixels square, 2.5 m each
 
@@ -31,7 +32,7 @@ export function setupScene(canvas) {
   const controls = cameraControls(camera, canvas);
   const sun = new T.DirectionalLight(0xffffff, 3);
   sun.castShadow = true;
-  sun.shadow.mapSize.setScalar(Math.min(innerWidth, innerHeight) < 600 ? 1536 : 3072);
+  sun.shadow.mapSize.setScalar(PHONE ? 1536 : 3072);
   sun.shadow.normalBias = 2.2;
   const sky = new T.HemisphereLight(0xbcd6f5, 0x8f9db0, 1);
   scene.add(sun, sun.target, sky);
@@ -95,6 +96,7 @@ function lightAt(hour) {
   return { high: lerp(a[1], b[1], t), top: mix(2), low: mix(3), sun: mix(4), power: lerp(a[5], b[5], t), fill: lerp(a[6], b[6], t) };
 }
 
+let detailAge = 1;
 export function updateSky(hour, cloud, snowing, seconds, dt) {
   const { sun, sky, scene, dome, camera, controls, renderer } = view, L = lightAt(hour);
   const night = 1 - smooth(-0.05, 0.16, L.high);
@@ -116,15 +118,18 @@ export function updateSky(hour, cloud, snowing, seconds, dt) {
   dome.position.copy(camera.position);
   view.snow.visible = snowing;
   view.snow.material.uniforms.uEye.value.copy(camera.position);
+  detailAge += dt;
+  if (detailAge > 0.1) { detailAge = 0; stepDetail(); }
   // Shadows are redrawn a few times a second and cover only what the camera is looking at.
   view.shadowAge += dt;
-  if (view.shadowAge > (view.idle ? 90 : Math.min(innerWidth, innerHeight) < 600 ? 0.5 : 0.3)) {
+  if (view.shadowAge > (view.idle ? 90 : PHONE ? 0.5 : 0.3)) {
     view.shadowAge = 0;
-    detailForest(); stepDetail();
-    const reach = clamp(camera.position.distanceTo(controls.target) * 1.25, 160, 2600), cam = sun.shadow.camera;
+    detailForest();
+    const reach = clamp(camera.position.distanceTo(controls.target) * 1.25, 70, 2600), cam = sun.shadow.camera;
     sun.target.position.copy(controls.target);
     sun.position.copy(controls.target).addScaledVector(dir, 4200);
     cam.left = cam.bottom = -reach; cam.right = cam.top = reach; cam.near = 500; cam.far = 8200;
+    sun.shadow.normalBias = clamp(reach / 450, 0.2, 2.2);
     cam.updateProjectionMatrix();
     renderer.shadowMap.needsUpdate = true;
   }
@@ -168,14 +173,14 @@ function snowMaterial(surface) {
         #endif
         float n1=fbm(vW.xz*.018),n2=fbm(vW.xz*.11),steep=1.-up.y;
         float run=smoothstep(.2,.55,gRun+(n2-.5)*.25);
-        gRock=smoothstep(.215,.3,steep+(n1-.5)*.2+(n2-.5)*.13-uFresh*.035)*(1.-run);
+        gRock=smoothstep(.215,.3,steep+(n1-.5)*.2+(n2-.5)*.13-uFresh*.035)*(1.-run)*(1.-smoothstep(0.,.5,-vAux.y));
         vec3 snow=mix(vec3(.80,.87,.95),vec3(.93,.96,1.),n1*1.1);
         snow*=mix(vec3(1.),vec3(.52,.62,.78),clamp(vAux.x,0.,1.)*.85);snow+=clamp(-vAux.x,0.,1.)*.09;
         float strata=sin(vW.y*.42+n1*9.+vW.x*.02)*.5+.5;
         vec3 rock=mix(vec3(.075,.08,.095),vec3(.20,.185,.175),strata*.5+n2*.5);
         rock=mix(rock,snow,smoothstep(.45,.62,fbm(vec2(vW.x*.035+vW.z*.02,vW.y*.05)+n1*2.))*.8);
         diffuseColor.rgb=mix(snow,rock,gRock);
-        float floor_=vAux.y*(1.-run)*(1.-gRock);
+        float floor_=max(0.,vAux.y)*(1.-run)*(1.-gRock);
         #ifdef NEAR
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.33,.42,.47),floor_*.6);
         #else
@@ -189,8 +194,8 @@ function snowMaterial(surface) {
         piste*=1.-worn*.13*smoothstep(.45,.75,fbm(vW.xz*.16));
         piste*=1.-bump*.24*smoothstep(700.,200.,far)*(.5-.5*sin(vW.x*.9)*sin(vW.z*.9));
         diffuseColor.rgb=mix(diffuseColor.rgb,piste,run);
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.61,.62)*(.8+.4*n2),smoothstep(.15,.6,gPlaza+(n2-.5)*.3)*.8);
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.47,.40,.35)*(.85+.3*n2),smoothstep(1.05,1.45,gPlaza)*.9);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.80,.82,.85)*(.92+.16*n2),smoothstep(.15,.6,gPlaza+(n2-.5)*.3)*.8);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.63,.57,.51)*(.9+.2*n2),smoothstep(1.05,1.45,gPlaza)*.9);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.21,.23)*(.8+.5*n2),smoothstep(.4,.6,gTar)*(1.-.3*smoothstep(.55,.7,n2)));
         #ifdef NEAR
           vec4 heat=texture2D(uHeat,((vW.xz+${HALF.toFixed(1)})/${CELL.toFixed(1)}+.5)/uGrid);
@@ -198,13 +203,13 @@ function snowMaterial(surface) {
           diffuseColor.rgb=mix(diffuseColor.rgb,heat.rgb,heat.a*uHeatOn);
         #endif`)
       .replace('#include <normal_fragment_maps>', `
-        { float amp=(1.-run)*(.55+gRock*2.6)*smoothstep(1500.,120.,length(vViewPosition));vec2 e=vec2(1.3,0.);
+        { float near_=length(vViewPosition),amp=(1.-run)*(mix(.16,.55,smoothstep(60.,420.,near_))+gRock*2.6)*smoothstep(1500.,120.,near_);vec2 e=vec2(1.3,0.);
           float a=fbm(vW.xz*.13),dx=fbm((vW.xz+e.xy)*.13)-a,dz=fbm((vW.xz+e.yx)*.13)-a;
           normal=normalize(normal-(viewMatrix*vec4(dx,0.,dz,0.)).xyz*amp*3.);
           float hump=clamp(gRun-1.2,0.,1.3)*smoothstep(900.,200.,length(vViewPosition));
           normal=normalize(normal-(viewMatrix*vec4(cos(vW.x*.9)*sin(vW.z*.9),0.,sin(vW.x*.9)*cos(vW.z*.9),0.)).xyz*hump*.6);
-          float fine=smoothstep(260.,20.,length(vViewPosition));float q=vn(vW.xz*1.7);
-          normal=normalize(normal-(viewMatrix*vec4(vn((vW.xz+vec2(.3,0.))*1.7)-q,0.,vn((vW.xz+vec2(0.,.3))*1.7)-q,0.)).xyz*fine*.55*(1.-gTar)); }`)
+          float fine=smoothstep(260.,20.,length(vViewPosition));float q=vn(vW.xz*1.1);
+          normal=normalize(normal-(viewMatrix*vec4(vn((vW.xz+vec2(.4,0.))*1.1)-q,0.,vn((vW.xz+vec2(0.,.4))*1.1)-q,0.)).xyz*fine*.22*(1.-gTar)); }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(mix(.86,.66,run*step(.95,gRun)*step(gRun,1.1)),.97,gRock);')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=vec3(1.,.62,.28)*uNight*min(gPlaza*gPlaza,1.4)*(.05+.07*n2);');
   };
@@ -269,7 +274,8 @@ export function refreshGround() {
     const nx = l - r, nz = t - b, ny = 2 * CELL, len = Math.sqrt(nx * nx + ny * ny + nz * nz);
     p[k * 3] = x; p[k * 3 + 1] = h[k]; p[k * 3 + 2] = z;
     n[k * 3] = nx / len; n[k * 3 + 1] = ny / len; n[k * 3 + 2] = nz / len;
-    a[k * 2] = ao[k]; a[k * 2 + 1] = forestAt(x, z, h[k], Math.sqrt(nx * nx + nz * nz) / ny, woods[k][0], woods[k][1]);
+    // Ground the crew has moved is marked, so its banks stay snowy instead of showing rock.
+    a[k * 2] = ao[k]; a[k * 2 + 1] = Math.abs(h[k] - terrain.raw[k]) > 0.6 ? -1 : forestAt(x, z, h[k], Math.sqrt(nx * nx + nz * nz) / ny, woods[k][0], woods[k][1]);
   }
   for (const key in g) g[key].needsUpdate = true;
   view.ground.children.forEach((m, k) => {
@@ -352,18 +358,17 @@ function cleared(x, z) {
 }
 
 // ------------------------------------------------------------ forest
-/** @private A spruce: stacked cones with snow-white tips, so the snow costs no extra triangles. */
-function treeGeometry(cones, sides, rows, tip) {
-  const parts = cones.map(([r, h, y]) => {
-    const g = new T.ConeGeometry(r, h, sides, rows, true).toNonIndexed(), p = g.attributes.position, c = [];
-    for (let i = 0; i < p.count; i++) {
-      const t = (p.getY(i) + h / 2) / h, k = t > 0.75 ? tip : t > 0.3 ? 0.12 : 0;
-      c.push(lerp(0.034, 0.72, k), lerp(0.098, 0.8, k), lerp(0.076, 0.86, k));
-    }
-    g.setAttribute('color', new T.Float32BufferAttribute(c, 3));
-    g.deleteAttribute('uv');
-    return g.translate(0, y + h / 2, 0);
-  });
+/** @private A spruce: stacked skirts of needles, each with its own cap of snow set a little off centre. */
+function treeGeometry(tiers, sides) {
+  const parts = [], cone = (r, h, y, c, x = 0, z = 0, turn = 0) => {
+    const g = new T.ConeGeometry(r, h, sides, 1, true).toNonIndexed(), k = new T.Color(c), n = g.attributes.position.count;
+    g.setAttribute('color', new T.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => [k.r, k.g, k.b][i % 3]), 3)); g.deleteAttribute('uv');
+    parts.push(g.rotateY(turn).translate(x, y + h / 2, z));
+  };
+  for (let i = 0; i < tiers; i++) {
+    const t = i / tiers, r = lerp(3, 1, t), h = lerp(4.4, 3.2, t) * (tiers < 4 ? 1.3 : 1), y = 1.4 + i * 7 / tiers;
+    cone(r, h, y, i % 2 ? '#24594a' : '#1b4a39', 0, 0, i); cone(r * (0.6 + (i % 2) * 0.1), h * 0.64, y + h * 0.38, '#e8f0f6', 0.18 - (i % 2) * 0.34, 0.06 - (i % 3) * 0.14, i * 1.7);
+  }
   return T.mergeGeometries(parts);
 }
 
@@ -375,10 +380,10 @@ export function treeSpot(x, z) {
 }
 // `trees` is the player's brushwork on a 12 m grid. `box` limits the work to the patches it touches: [x0, z0, x1, z1].
 export function plantForest(trees, box) {
-  const gap = Math.min(innerWidth, innerHeight) < 600 ? 13.5 : 10.5, o = new T.Object3D(), c = new T.Color();
-  view.treeNear ||= treeGeometry([[2.9, 5.2, 1.4], [2.3, 4.6, 4.2], [1.6, 4.2, 7]], 7, 2, 0.62);
-  view.treeFar ||= treeGeometry([[2.8, 7, 1.4], [1.9, 6, 5.2]], 5, 1, 0.3);
-  view.treeMat ||= new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true, emissive: '#1a3a4a', emissiveIntensity: 0.12 });
+  const gap = PHONE ? 13.5 : 10.5, o = new T.Object3D(), c = new T.Color();
+  view.treeNear ||= treeGeometry(5, 8);
+  view.treeFar ||= treeGeometry(2, 5);
+  view.treeMat ||= new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, emissive: '#1a3a4a', emissiveIntensity: 0.12 });
   if (!view.forest) { view.forest = new T.Group(); view.patches = []; view.scene.add(view.forest); }
   for (let n = 0; n < TILES * TILES; n++) {
     const x0 = (n % TILES) * PATCH - HALF, z0 = (n / TILES | 0) * PATCH - HALF, most = HALF - 8, rnd = rng(77 + n * 131), spots = [];
@@ -413,7 +418,7 @@ export function plantForest(trees, box) {
 
 /** @private Close patches get the detailed tree, distant ones a simpler one. */
 function detailForest() {
-  for (const m of view.forest.children) m.geometry = m.userData.at.distanceTo(view.camera.position) < 620 ? view.treeNear : view.treeFar;
+  for (const m of view.forest.children) m.geometry = m.userData.at.distanceTo(view.camera.position) < (PHONE ? 420 : 620) ? view.treeNear : view.treeFar;
 }
 
 // Where a screen point meets the ground: walk along the ray until it dips under the snow.

@@ -7,6 +7,7 @@ import { moreShells } from './shells.js';
 import { fineWing, fineTerrace, fineDoor } from './finehouse.js';
 import { chimney as stack, firepit, waffle } from './housekit.js';
 import { Kit } from './kit.js';
+import { gear, geared } from './gearkit.js';
 import { SNOW, TIMBER, DARK, STONE, PLASTER, STEEL, GLASS, solid, windows, part, box, prism } from './models.js';
 
 // `wall` replaces a building's usual colour. `pitch` is the roof's rise for its span; without one the roof is flat.
@@ -205,8 +206,9 @@ export function buildingModel(type, level = 2, style = 'park', going = false) {
   g.userData.simple = [simple];
   g.userData.fine = () => {
     if (!made.fine) {
-      const o = shape({ body: [], glass: [], K: new Kit(), doors: [] }, type, level, style, going);
-      fineDoor(o, STYLES[style] || STYLES.park);
+      const looks = STYLES[style] || STYLES.park, whole = geared(type) && !going;
+      const o = whole ? { body: [], glass: [], K: gear(type, level, looks) } : shape({ body: [], glass: [], K: new Kit(), doors: [] }, type, level, style, going);
+      if (!whole) fineDoor(o, looks, type);
       made.fine = [...o.K.geos(FINE), [merged(o.body), solid], [merged(o.glass), windows]];
       made.plain = !Object.keys(o.K.parts).length;
       made.extra = o.K.extra;

@@ -3,7 +3,7 @@ import * as T from '../vendor/three.js';
 import { terrain, land, setLand, generate, peakAt, heightAt, gradePad, gradeArea, gradeTrail, curve, shade, clamp, lerp, rng } from './terrain.js';
 import { view, buildRanges, refreshGround, paintSurface, plantForest, TREES } from './scene.js';
 import { buildingModel } from './buildings.js';
-import { addDetail, clearDetail } from './detail.js';
+import { addDetail, clearDetail, readyDetail, stepDetail } from './detail.js';
 import { liftModel, lampPosts, floodlights, flameModel, plazaModel, carMesh } from './models.js';
 import { drawParks } from './park.js';
 import { layGlades, ratingOf, wild } from './runs.js';
@@ -278,7 +278,7 @@ function showModels() {
   if (view.built) { view.scene.remove(view.built); view.built.traverse((m) => { if (m.geometry && !m.geometry.userData.shared) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); }); }
   const g = view.built = new T.Group();
   clearDetail();
-  for (const b of state.buildings) { const m = buildingModel(b.type, b.level, b.style, !!b.due); m.position.set(b.x, b.y, b.z); m.rotation.y = b.rot; m.userData.building = b; b.model = m; g.add(m); addDetail({ simple: m.userData.simple, make: m.userData.fine, group: m, spots: [b], reach: 260 + BUILDINGS[b.type].r * 4 }); }
+  for (const b of state.buildings) { const m = buildingModel(b.type, b.level, b.style, !!b.due); m.position.set(b.x, b.y, b.z); m.rotation.y = b.rot; m.userData.building = b; b.model = m; g.add(m); addDetail({ simple: m.userData.simple, make: m.userData.fine, group: m, spots: [b], big: BUILDINGS[b.type].r * 2 }); }
   for (const l of state.lifts) g.add(liftModel(l));
   for (const f of state.fences) g.add(fenceModel(f));
   view.carts = state.buildings.filter((b) => b.track).map((b) => { const m = trackModel(b.track, 6 + b.level * 4); g.add(m); return m.userData.carts; });
@@ -304,6 +304,7 @@ function showModels() {
   g.add(view.cars);
   view.scene.add(g);
   setLife();
+  readyDetail(view.camera.position.x, view.camera.position.z, 120); stepDetail();        // so an edit doesn't flash back to simple shapes
 }
 
 export const countOf = (type) => state.lifts.filter((l) => (LIFTS[l.type].mids ? 'gondola' : l.type) === type).length + state.buildings.filter((b) => b.type === type).length;

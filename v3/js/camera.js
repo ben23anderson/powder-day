@@ -1,26 +1,35 @@
 // Moving around the mountain: one finger or the left button pans, two fingers pan, zoom, twist and tilt, and keys do the same.
 import * as T from '../vendor/three.js';
 import { HALF, heightAt, clamp } from './terrain.js';
-import { view, pickGround } from './scene.js';
+import { pickGround } from './scene.js';
 
-const NEAR = 35, FAR = 2900, STEEP = 1.42, EDGE = 1100, RIM = 100;   // STEEP keeps the view from tipping flat to the horizon
+const NEAR = 14, FAR = 2900, STEEP = 1.42, EDGE = () => HALF - 60;   // STEEP keeps the view from tipping flat to the horizon
 const KEYS = { w: 'up', a: 'left', s: 'down', d: 'right', arrowup: 'up', arrowleft: 'left', arrowdown: 'down', arrowright: 'right', q: 'turnL', e: 'turnR', r: 'tiltUp', f: 'tiltDown', '+': 'in', '=': 'in', '-': 'out' };
 const TAP = { far: 9, long: 600 };
 
 export function cameraControls(camera, canvas) {
-  const c = { target: new T.Vector3(), enabled: true, brush: false, started: null, held: new Set(), feel: { pan: 1, turn: 1, zoom: 1 } };   // `feel` scales how fast the view responds
+  const c = { target: new T.Vector3(), enabled: true, brush: false, started: null, held: new Set(), solid: () => null, feel: { pan: 1, turn: 1, zoom: 1 } };   // `feel` scales how fast the view responds. `solid` finds a building along a ray.
   const fingers = new Map(), off = new T.Vector3(), ball = new T.Spherical(), ray = new T.Raycaster(), spot = new T.Vector2(), drift = new T.Vector3();
   let grab = null, two = null, tap = null, lastMove = 0;
 
   /** @private Turn and tilt around the target. */
   const orbit = (turn, tilt) => { off.copy(camera.position).sub(c.target); ball.setFromVector3(off); ball.theta += turn; ball.phi = clamp(ball.phi + tilt, 0.04, STEEP); camera.position.copy(c.target).add(off.setFromSpherical(ball)); camera.lookAt(c.target); };
+  /** @private A step that stays on the map. From outside, only steps back in count. */
+  const within = (at, by) => clamp(at + by, Math.min(at, -EDGE()), Math.max(at, EDGE())) - at;
   /** @private Slide the camera and what it looks at together. */
-  const slide = (x, z) => { const nx = clamp(c.target.x + x, -EDGE, HALF - RIM) - c.target.x, nz = clamp(c.target.z + z, -EDGE, EDGE) - c.target.z; for (const v of [camera.position, c.target]) { v.x += nx; v.z += nz; } camera.updateMatrixWorld(); };
+  const slide = (x, z) => { const nx = within(c.target.x, x), nz = within(c.target.z, z); for (const v of [camera.position, c.target]) { v.x += nx; v.z += nz; } camera.updateMatrixWorld(); };
   const range = () => camera.position.distanceTo(c.target);
   /** @private Zoom by a factor, keeping one point on the ground where it is on screen. */
   const zoom = (k, p) => { const d = range(); k = clamp(d * k, NEAR, FAR) / d; const at = (p || c.target).clone(); for (const v of [camera.position, c.target]) v.sub(at).multiplyScalar(k).add(at); camera.updateMatrixWorld(); };
   /** @private The ground under a screen point. Far off near the skyline, a nearer stand-in keeps drags steady. */
-  const under = (x, y) => { const p = pickGround(x, y); if (!p) return null; const q = new T.Vector3(p.x, heightAt(p.x, p.z), p.z); return q.distanceTo(camera.position) < range() * 2.6 ? q : null; };
+  const under = (x, y) => { const q = seen(x, y); return q && q.distanceTo(camera.position) < range() * 2.6 ? q : null; };
+  /** @private What a screen point shows: a building, or else the ground. */
+  const seen = (x, y) => {
+    const p = pickGround(x, y), q = p && new T.Vector3(p.x, heightAt(p.x, p.z), p.z), r = canvas.getBoundingClientRect();
+    ray.setFromCamera(spot.set((x - r.left) / r.width * 2 - 1, 1 - (y - r.top) / r.height * 2), camera);
+    const b = c.solid(ray);
+    return b && (!q || b.distanceTo(camera.position) < q.distanceTo(camera.position)) ? b : q;
+  };
   /** @private Where a screen point meets a flat plane at one height. */
   const onPlane = (x, y, high) => {
     const r = canvas.getBoundingClientRect();
@@ -93,8 +102,8 @@ export function cameraControls(camera, canvas) {
     if (!fingers.size && (performance.now() - lastMove > 70 || e.type === 'pointercancel')) drift.set(0, 0, 0);
     settle();
   };
-  /** @private Put the target back on the ground in the middle of the view, so turning feels right on a slope. */
-  const settle = () => { const r = canvas.getBoundingClientRect(), p = pickGround(r.left + r.width / 2, r.top + r.height / 2); if (p) { const q = off.set(p.x, heightAt(p.x, p.z), p.z), d = q.distanceTo(camera.position); if (d > NEAR && d < FAR) c.target.copy(q); } };
+  /** @private Put the target back on what is in the middle of the view, so turning feels right on a slope. */
+  const settle = () => { const r = canvas.getBoundingClientRect(), q = seen(r.left + r.width / 2, r.top + r.height / 2); if (q) { const d = q.distanceTo(camera.position); if (d > NEAR && d < FAR) c.target.copy(q); } };
   for (const t of ['pointerup', 'pointercancel']) addEventListener(t, lift);
   addEventListener('blur', () => { fingers.clear(); c.held.clear(); two = tap = null; });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());

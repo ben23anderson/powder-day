@@ -1,5 +1,6 @@
 // Buildings up close, in full detail: the same wings as the simple shapes, made of stone, logs, boards, shingles and framed windows.
 import { each, stone, boards, planks, logs, pane, doors, roof, gable, table, deck } from './housekit.js';
+import { dressDoor } from './gearkit.js';
 import { TIMBER } from './models.js';
 import { FINE } from './detail.js';
 import { rng } from './terrain.js';
@@ -51,7 +52,9 @@ export function fineTerrace(o, n, x, z, gap) {
   for (let i = 0; i < n; i++) table(K, (x + (i - (n - 1) / 2) * gap) / FINE, z / FINE, 0.55, i % 2 ? '#d8472b' : '#1f6b52', i * 0.8);
 }
 // The way in, on whichever wall stands furthest forward.
-export function fineDoor(o, look) {
+export function fineDoor(o, look, type) {
   const d = o.doors.sort((a, b) => b.z - a.z)[0];
-  if (d) o.K.at(d.x / FINE, 0, d.z / FINE + 0.04, 0, () => doors(o.K, 0, 0.12, { frame: look.trim, c: look.pitch ? '#8c2f24' : '#d08a3c' }));
+  if (!d) return;
+  dressDoor(o.K, d.x / FINE, d.z / FINE, type, look);
+  o.K.at(d.x / FINE, 0, d.z / FINE + 0.04, 0, () => doors(o.K, 0, 0.12, { frame: look.trim, c: look.pitch ? '#8c2f24' : '#d08a3c' }));
 }

@@ -69,7 +69,8 @@ export function loadSaved(d) {
 // Peaks are bought one at a time, and each one costs more than the last. The giant is dear, and too big for a first hill.
 export const GIANT = 4000000;
 export const peakPrice = (i) => (i === 0 ? GIANT : 450000 * state.owned.length);
-export const mine = (x, z) => state.owned.includes(peakAt(x, z));
+const HOME = 500;                    // metres around the village that come with it, whichever peak they belong to
+export const mine = (x, z) => state.owned.includes(peakAt(x, z)) || near(x, z, PLAZA.x, PLAZA.z) < HOME;
 export function buyPeak(i) { state.cash -= peakPrice(i); state.owned.push(i); }
 // The talent of the peak a spot belongs to.
 export const talentAt = (x, z) => land.peaks[peakAt(x, z)].talent;

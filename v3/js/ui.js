@@ -72,7 +72,7 @@ function crewsHtml() {
     <p>${cats ? `Tonight ${cats} snowcat${cats > 1 ? 's' : ''} will groom ${miles(plan.done)} of ${miles(plan.wanted)} mi.` : 'You have no snowcats. Build a snowcat shed, then buy one.'}${cats && plan.missed.size ? ` ${plan.missed.size} run${plan.missed.size > 1 ? 's' : ''} will be missed.` : ''}</p></div>
     <div class="goal"><div><span>Within reach of patrol</span><span>${Math.round(safe * 100)}%</span></div>${bar(safe)}
     <p>${patrol.hurt ? `${patrol.hurt} hurt today${wait}.${patrol.left ? ` Nobody came for ${patrol.left}.` : ''}` : 'Nobody hurt so far today.'}${risky.length ? ` The park on ${risky[0].name} needs more patrollers in reach.` : ''}</p></div>
-    <p>${lit ? `${lit} run${lit > 1 ? 's' : ''} lit. ${nightOn() ? 'Night skiing runs until 9 PM.' : 'No open lift serves them yet.'}` : 'No runs are lit. Select a trail to add lights for night skiing.'}</p>`;
+    <p>${lit ? `${lit} run${lit > 1 ? 's' : ''} lit. ${nightOn() ? 'Night skiing runs until 9 PM.' : 'No open lift serves them yet.'}` : 'No runs are lit. Select a run to add lights for night skiing.'}</p>`;
 }
 
 /** @private How well everything is kept, and what to do about anything that isn't. Nothing here pops up on its own. */

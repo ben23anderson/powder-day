@@ -301,3 +301,4 @@ body.slim:not(.night){--side:0px}
 #guide:not([hidden])~#asks,#legend:not([hidden])~#asks{display:none}
 @media(max-width:860px){#asks{left:8px;top:calc(var(--bar) + var(--banner) + 8px)}#asks button{font-size:13px;padding:0 10px}.panel #asks{display:none}#dock button{padding:0 22px}}
 @media(min-width:861px){.kit{display:flex;flex-wrap:wrap;gap:0 10px}.kit .seg{flex:0 1 auto}}
+@media(max-width:860px){#top{column-gap:8px}#top small,#top .fact span{white-space:nowrap}}

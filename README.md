@@ -6,6 +6,7 @@ A cozy ski-area builder you play in the browser. Lay out lifts and trails, watch
 | --- | --- | --- |
 | V1 | https://ben23anderson.github.io/powder-day/v1/ | The finished 2D game. The main link opens this one. |
 | V2 | https://ben23anderson.github.io/powder-day/v2/ | The 3D game: shape a mountain, drop your first lodge and build a resort. |
+| V3 | https://ben23anderson.github.io/powder-day/v3/ | The new 3D game: endless multi-peak mountains, lifts you put together yourself, and a village that keeps busy. |
 
 ## What's in V1
 
@@ -20,7 +21,7 @@ A cozy ski-area builder you play in the browser. Lay out lifts and trails, watch
 
 V1: open `v1/index.html` in a browser.
 
-V2 uses JavaScript modules, so it needs a small web server: run `python3 -m http.server` in this folder and open http://localhost:8000/v2/. Neither version has a build step.
+V2 uses JavaScript modules, so it needs a small web server: run `python3 -m http.server` in this folder and open http://localhost:8000/v2/. V3 works the same way at `/v3/`. No version has a build step.
 
 V1 saves live in your browser's local storage. Use **Export** in the Resorts menu to move a resort between browsers.
 
@@ -77,3 +78,20 @@ Start on Granite Ridge or shape a new mountain from a seed. Later on you can buy
 | `js/economy.js` | Demand, daily profit and loss, reputation and goals |
 | `js/ui.js`, `js/season-ui.js`, `js/main.js` | Panels, event screens, first steps, build tools and the frame loop |
 | `vendor/three.js` | [Three.js](https://threejs.org) 0.188, minified, with its map controls (MIT) |
+
+## V3
+
+You start with bare snow and some money. Every mountain is generated from a seed: a giant, a few smaller peaks, bowls and chutes. You can see them all from the first day and choose which to buy next. V3 has its own saves, so V1 and V2 resorts are safe beside it.
+
+It grew out of V2, so files with the same name do the same job. These are new:
+
+| File in `v3/` | What it does |
+| --- | --- |
+| `js/pickers.js` | Building your own lift, choosing a kind of run, and what guests are asking for |
+| `js/weather.js` | Wind, sun and shade, storm mornings, and snowmaking |
+| `js/arrive.js` | Which lot guests park in, and the bus, link lift or walk to the village |
+| `js/life.js` | Buses, plows, lessons, lift hosts and snow guns |
+| `js/summer.js` | The planning screen between winters |
+| `js/demo.js` | Lays out the three sample resorts on any mountain |
+| `js/kit.js`, `js/liftkit.js`, `js/machinekit.js`, `js/housekit.js` | Parts for the detailed models |
+| `js/finelift.js`, `js/finehouse.js`, `js/detail.js` | Close-up lifts and buildings, swapped in as the camera nears |

@@ -26,6 +26,8 @@ export const RIDES = 6.5;                    // lift rides in a typical guest's 
 
 export const loanLimit = () => [250000, 900000, 2500000, 5000000, 8000000, 12000000][state.stage];
 
+// Whether guests can ski a peak with some talent today.
+export const hasTalent = (k) => openTrails().some((t) => t.talent === k);
 /** @private How good the resort is: everything guests can ride, ski and use. It sets both the going rate and how many come. */
 function worthOf() {
   let worth = 12;
@@ -35,6 +37,7 @@ function worthOf() {
   for (const k of ['glade', 'mogul', 'bowl', 'chute', 'hike']) if (openTrails().some((t) => t.style === k)) worth += 1.5;      // something for everyone
   // Named bowls and chutes are what people travel for, and so is every peak you open.
   worth += 3 * new Set(openTrails().map((t) => t.sig).filter(Boolean)).size + 5 * Math.max(0, peaksOpen() - 1);
+  worth += (hasTalent('giant') ? 6 : 0) + (hasTalent('family') ? 4 : 0);
   for (const l of state.lifts) if (l.open) worth += (l.bubble ? 1 : 0) + (l.heat ? 1 : 0);
   // A second lodge or hotel adds less than the first.
   const seen = {};

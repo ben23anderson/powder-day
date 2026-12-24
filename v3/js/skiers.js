@@ -5,7 +5,7 @@ import { heightAt, clamp, lerp, rng } from './terrain.js';
 import { state, ropeAt, spotAt, runsFrom, liftsNear, boardsAt, boardsMid } from './resort.js';
 import { ridePark } from './park.js';
 import { wayTo, doorOf, lineEnd, findRack, racks, onPath, tread } from './paths.js';
-import { built, passShare, ridePrice, tramPrice, tramPull } from './economy.js';
+import { built, hasTalent, passShare, ridePrice, tramPrice, tramPull } from './economy.js';
 import { skiable, loading, nightOn, closing, DUSK, patrol, clearPatrol, callPatrol, stepPatrol, parkCover, room, lanes, catAt, stepDayCats, clearDayCats } from './ops.js';
 import { stepEvent, finished, perk, held, reserved, athletes, standsFor, live } from './events.js';
 import { NAMES_OF_RIDERS, LIFTS, BUILDINGS, specOf, PLAZA } from './data.js';
@@ -47,7 +47,7 @@ export function clearCrowd() {
 function arrive(priceMood) {
   const all = lots(), q = findLot(all), lot = q ? q.b : PLAZA;
   if (q) q.b.parked = (q.b.parked || 0) + FIG;
-  const odds = SKILL[state.stage], r = rnd(), skill = r < odds[0] ? 0 : r < odds[0] + odds[1] ? 1 : 2;
+  const odds = SKILL[state.stage], r = rnd() - (hasTalent('family') ? 0.07 : 0), skill = r < odds[0] ? 0 : r < odds[0] + odds[1] ? 1 : 2;
   const s = { id: crowd.joined, name: NAMES[(rnd() * NAMES.length) | 0], skill, mood: 68 + priceMood, runs: 0, food: 0, stay: 4 + (rnd() * 6 | 0), wait: 0, thought: 'Just got here. First chair, here I come.', free: rnd() < 0.1 + bestPark() / 500, phase: rnd() * 6, pace: 0.85 + rnd() * 0.35, x: lot.x + rnd() * 40 - 20, z: lot.z + rnd() * 20 - 10, y: 0, yaw: 0, roll: 0, lot: q };
   s.late = state.hour > 15 || rnd() < 0.12;           // happy to ski under the lights
   if (state.hour < 14.5 && rnd() < state.strolling) Object.assign(s, { stroll: true, off_: true, outs: 0, stay: 2 + (rnd() * 2 | 0), thought: 'No skis for me. Show me the fun stuff.' });
@@ -248,6 +248,7 @@ function maybeEat(s, treat, stops = foodNear(s.x, s.z)) {
   return true;
 }
 
+const SAID = { glade: (n) => `Just me and the trees on ${n}.`, mogul: (n) => `Perfect bumps on ${n}.`, bowl: (n) => `So much room to turn in ${n}.`, chute: (n) => `My knees are still shaking from ${n}.`, hike: (n) => `${n} was worth every step up.` };
 /** @private */
 function startRun(s, t, at = 0, fresh = !at) {
   s.mode = 'ski'; s.trail = t; s.at = at; s.part = 0; t.count++; t.passes = (t.passes || 0) + clamp(36 / state.base, 0.5, 1.6);   // thin cover wears out sooner
@@ -263,7 +264,9 @@ function startRun(s, t, at = 0, fresh = !at) {
   else mood(s, 0.8, `Easy laps on ${t.name}.`);
   if (tooBig(t)) mood(s, -3, `The bumps on ${t.name} are as big as cars.`, 'bumps', t);
   else if (condition(t) === 3) mood(s, -3, `${t.name} is skied off.`, 'worn', t);
-  else if (t.style && d <= 0) mood(s, 1.8, t.style === 'glade' ? `Just me and the trees on ${t.name}.` : `Perfect bumps on ${t.name}.`, t.style, t);
+  else if (SAID[t.style] && d <= 0) mood(s, 1.8, SAID[t.style](t.name), t.style, t);
+  // Some peaks are good at something.
+  if (t.talent === 'family' && s.skill < 2) mood(s, 1.2, `${t.name} is just right for all of us.`); else if (t.talent === 'cruise' && t.smooth && d <= 0) mood(s, 1.2, `I could carve ${t.name} all day.`);
   if (!t.style && !t.smooth && s.skill < 2 && condition(t) === 2) mood(s, -1.8, `${t.name} wasn’t groomed last night.`, 'rough', t);
   if (t.sig && d <= 0) mood(s, 3.5, `${t.sig}! This is what I came for.`, 'sig', t);
   if (condition(t) === 0) mood(s, 2, `Powder on ${t.name}!`, 'powder', t);

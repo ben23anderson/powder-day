@@ -153,9 +153,9 @@ export const LEVELS = [
 // The six chapters. Finishing every goal moves the resort up and unlocks what is listed.
 export const STAGES = [
   { name: 'Local hill', market: 16, grant: 60000, story: 'Bare snow, a little money, and the first tracks still to make.', unlocks: 'High-speed lifts, six-packs, peak lodge, hotel',
-    goals: [['Open 4 trails', (s) => [s.openTrails, 4]], ['Put a snowcat to work', (s) => [s.cats, 1]], ['Host 600 guests in a day', (s) => [s.bestGuests, 600]], ['Clear $45,000 in one day', (s) => [s.bestProfit, 45000]]] },
+    goals: [['Open 4 runs', (s) => [s.openTrails, 4]], ['Put a snowcat to work', (s) => [s.cats, 1]], ['Host 600 guests in a day', (s) => [s.bestGuests, 600]], ['Clear $45,000 in one day', (s) => [s.bestProfit, 45000]]] },
   { name: 'Ski area', market: 16.5, grant: 180000, story: 'People drive up from the city now. They expect short lines and a hot lunch.', unlocks: 'Gondola, eight-packs, high-speed six-packs',
-    goals: [['Run a high-speed chair', (s) => [s.swift, 1]], ['Open 8 trails', (s) => [s.openTrails, 8]], ['Put patrol within reach of 60% of your runs', (s) => [s.patrolled, 60]], ['Reach 64 reputation', (s) => [s.reputation, 64]]] },
+    goals: [['Run a high-speed chair', (s) => [s.swift, 1]], ['Open 8 runs', (s) => [s.openTrails, 8]], ['Put patrol within reach of 60% of your runs', (s) => [s.patrolled, 60]], ['Reach 64 reputation', (s) => [s.reputation, 64]]] },
   { name: 'Regional resort', market: 17.5, grant: 500000, story: 'Weekends sell out. The giant is still untouched, and everyone asks about it.', unlocks: 'Aerial tram, the destination market',
     goals: [['Put a gondola on the mountain', (s) => [s.count('gondola'), 1]], ['Light a run for night skiing', (s) => [s.lit, 1]], ['Open a slopeside hotel', (s) => [s.count('hotel'), 1]], ['Open lifts and runs on 2 peaks', (s) => [s.peaks, 2]], ['Win Silver or better at the Grand Downhill', (s) => [s.title, 1]]] },
   { name: 'Destination', market: 18.5, grant: 1000000, story: 'They fly in for this. You built it one run at a time.', unlocks: 'Two more chapters of landmarks, up to the railway station',

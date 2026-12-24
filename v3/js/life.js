@@ -111,7 +111,7 @@ function throwBalls() {
 
 // ------------------------------------------------------------ snow guns
 let gunParts;
-const MIST = new T.MeshBasicMaterial({ color: '#dfeaf6', transparent: true, opacity: 0.16, depthWrite: false, side: T.DoubleSide });
+const MIST = new T.MeshBasicMaterial({ color: '#dfeaf6', vertexColors: true, transparent: true, opacity: 0.16, depthWrite: false, side: T.DoubleSide });
 /** @private A gun every 70 m down each run that has them, blowing a cloud on cold nights. */
 function plantGuns() {
   plumes = [];
@@ -124,7 +124,8 @@ function plantGuns() {
     if (!spots.length) continue;
     const o = new T.Object3D(), many = (g, mat, shade) => { const m = new T.InstancedMesh(g, mat, spots.length); spots.forEach((q, i) => { o.position.set(q.x, q.y, q.z); o.rotation.set(0, q.yaw, 0); o.updateMatrix(); m.setMatrixAt(i, o.matrix); }); m.computeBoundingSphere(); m.castShadow = shade; return m; };
     shapes.gun ||= T.mergeGeometries([box(0.5, 5, 0.5, '#59656e', 0, 0, 0), part(new T.CylinderGeometry(1, 1, 2.6, 8).rotateX(Math.PI / 2 - 0.35), '#e8b01c', 0, 5.8, 0), box(1, 1.4, 0.8, '#2467c9', 4, 0, -2.5)]);
-    shapes.plume ||= new T.ConeGeometry(6, 26, 10, 1, true).rotateX(-Math.PI / 2 - 0.25).translate(0, 9, 15);
+    shapes.plume ||= new T.ConeGeometry(6, 26, 10, 4, true).rotateX(-Math.PI / 2 - 0.25).translate(0, 9, 15);
+    if (!shapes.plume.attributes.color) shapes.plume.setAttribute('color', new T.BufferAttribute(Float32Array.from({ length: shapes.plume.attributes.position.count * 4 }, (_, i) => (i % 4 < 3 ? 1 : clamp(1 - shapes.plume.attributes.position.getZ(i >> 2) / 26, 0, 1))), 4));      // it thins out as it drifts
     const simple = many(shapes.gun, solid, true), cloud = many(shapes.plume, MIST, false);
     cloud.visible = false; cloud.userData.run = t; plumes.push(cloud);
     own.add(simple, cloud); group.add(own);
@@ -151,5 +152,5 @@ export function stepLife(dt) {
   throwBalls();
   const on = state.night && state.cold ? gunPlan().done : [];
   for (const m of plumes) m.visible = on.includes(m.userData.run);
-  MIST.opacity = 0.14 + 0.05 * Math.sin(time * 3);
+  MIST.opacity = 0.4 + 0.08 * Math.sin(time * 3);
 }

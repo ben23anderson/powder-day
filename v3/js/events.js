@@ -30,7 +30,7 @@ export function starParts() {
   const park = Math.max(0, ...trails.map((t) => t.park?.score || 0)), v = (x) => clamp(x, 0, 1);
   return [
     { name: 'Lifts and lines', score: 0.65 * v(l ? 1.15 - l.wait / 25 : 0.6) + 0.35 * v(lifts.reduce((n, q) => n + LIFTS[q.type].worth, 0) / 60), tip: 'Shorten the lines with faster or extra lifts.' },
-    { name: 'Terrain', score: 0.35 * levels / 3 + 0.65 * v(trails.reduce((n, t) => n + t.length, 0) / 11000), tip: 'Open more trails, with something for every level.' },
+    { name: 'Terrain', score: 0.35 * levels / 3 + 0.65 * v(trails.reduce((n, t) => n + t.length, 0) / 11000), tip: 'Open more runs, with something for every level.' },
     { name: 'Food and beds', score: 0.55 * v(total('seats') / (guests * 0.085)) + 0.45 * v(total('beds') / (guests * 0.1)), tip: 'Add seats for lunch and rooms for the night.' },
     { name: 'Snow', score: 0.7 * groomedShare() + 0.3 * v(state.base / 45), tip: 'Groom more of the hill, and make snow when the base is thin.' },
     { name: 'Safety', score: 0.85 * patrolShare() + 0.15 * (l?.left ? 0 : 1), tip: 'Bring more runs within reach of patrol.' },

@@ -9,7 +9,8 @@ import { areaAt, areaPrice, areaProblem, outline, sizeOf, together } from './are
 import { pathSnap, pathProblem } from './paths.js';
 import { sendAway } from './skiers.js';
 import { CAT, LIGHTS } from './ops.js';
-import { LIFTS, BUILDINGS, LEVELS, specOf } from './data.js';
+import { atBase } from './site.js';
+import { LIFTS, BUILDINGS, LEVELS, specOf, PLAZA } from './data.js';
 import { RUNS, ratingOf } from './runs.js';
 import { fencePrice, fenceProblem, fenceLength, fenceModel, along } from './fences.js';
 import { GUNS } from './weather.js';
@@ -114,6 +115,10 @@ export function siteProblem(type, x, z, self) {
   if (BUILDINGS[type].site && !self && state.buildings.some((b) => b.type === type)) return 'You already have one, and there’s only ever one.';
   const r = BUILDINGS[type].r, away = notMine(x, z);
   if (away) return away;
+  if (Math.hypot(x - PLAZA.x, z - PLAZA.z) < (type === 'parking' ? 100 : 0)) return 'That’s the village square. Leave it for people.';
+  const [fx, fz] = atBase(0, 20);
+  if (!BUILDINGS[type].bare && Math.hypot(x - fx, z - fz) < 9 + r * 0.6) return 'The village fire is there. Leave it some room.';
+  if (type === 'parking' && Math.hypot(x - PLAZA.x, z - PLAZA.z) > 900) return 'Too far from the village for guests to come in from here.';
   if (state.buildings.some((b) => b !== self && Math.hypot(b.x - x, b.z - z) < (BUILDINGS[b.type].r + r) * (b.type === type && type === 'parking' ? 0.98 : 0.85))) return 'Too close to another building.';
   if (BUILDINGS[type].high && heightAt(x, z) < lineAt(x, z) * 0.8) return 'Build this one high up, near a summit.';
   const over = BUILDINGS[type].site && state.lifts.find((l) => l.legs.some((g) => { const d = clamp((x - g.x) * g.dx + (z - g.z) * g.dz, 0, g.len); return Math.hypot(g.x + g.dx * d - x, g.z + g.dz * d - z) < r * 0.9 + 6; }));
@@ -138,7 +143,7 @@ export function liftProblem(a, b, type, mid) {
 export function trailFacts(pts, width, self, style = self?.style) {
   const line = curve(pts), y = RUNS[style || 'open'].wild ? line.map((p) => heightAt(...p)) : trailProfile(line), steep = steepest(line, y), a = pts[0], b = pts[pts.length - 1], level = ratingOf(steep, style);
   const joined = liftsNear(...b).length || onTrail(...b, self) || liftTopNear(...b), fed = liftTopNear(...a, style === 'hike' ? GATE : JOIN) || onTrail(...a, self);
-  return { line, y, level, style, price: trailPrice(line, width, style), bad: pts.map((p) => notMine(...p)).find(Boolean) || (heightAt(...a) < heightAt(...b) + 8 ? 'Trails have to run downhill.' : ''),
+  return { line, y, level, style, price: trailPrice(line, width, style), bad: pts.map((p) => notMine(...p)).find(Boolean) || (heightAt(...a) < heightAt(...b) + 8 ? 'Runs have to go downhill.' : ''),
     text: `${LEVELS[level].sign} ${LEVELS[level].name}, ${Math.round(steep * 100)}% at its steepest.${!fed ? ' It doesn’t start at a lift yet.' : !joined ? ' It doesn’t reach a lift yet.' : ''}` };
 }
 export function trailRibbon(f, width) {
@@ -180,7 +185,7 @@ export function makeGrips() {
     if (p.kind === 'trails') {
       const P = p.item.pts, n = P.length - 1;
       P.forEach((q, i) => {
-        grips.push(add(i === 0 || i === n ? 'end' : 'dot', q[0], q[1], i, i === 0 ? 'Start of the trail' : i === n ? 'End of the trail' : 'Bend'));
+        grips.push(add(i === 0 || i === n ? 'end' : 'dot', q[0], q[1], i, i === 0 ? 'Start of the run' : i === n ? 'End of the run' : 'Bend'));
         if (i < n) { const c = curve(P), len = c.length / n, m = c[Math.min(c.length - 1, Math.round((i + 0.5) * len))]; grips.push(add('plus', m[0], m[1], i + 1, 'Add a bend')); }
       });
     }

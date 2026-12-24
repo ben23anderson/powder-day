@@ -314,10 +314,11 @@ function freeSpot(p) {
   }
   return p;
 }
-/** @private Where a new building appears: in the middle of the view, or by the square when nothing can stand there. */
+/** @private Where a new building appears: in the middle of the view, or by the square when nothing can stand there or it belongs in the village. */
 function firstSpot() {
   const f = freeArea(), p = pickGround(f.right / 2, (f.top + f.h * 0.55) / 2), q = p && freeSpot(p);
-  if (q && !siteProblem(ui.kind, q.x, q.z)) return q;
+  const village = ['base', 'stay', 'village', 'fun'].includes(ui.group) || !state.buildings.some((b) => BUILDINGS[b.type].group === ui.group);
+  if (q && !siteProblem(ui.kind, q.x, q.z) && !(village && Math.hypot(q.x - PLAZA.x, q.z - PLAZA.z) > 400)) return q;
   const home = freeSpot(PLAZA);
   lookAt(home.x, home.z, 420);
   return home;
@@ -352,7 +353,7 @@ function pick(kind, item) { ui.refit = false; ui.ask = null; ui.pick = item ? { 
 
 /** @private Open the park builder on a run. */
 function openPark(t) {
-  if (!t) return toast('Cut a trail first, then turn it into a park.');
+  if (!t) return toast('Cut a run first, then turn it into a park.');
   setTool('look'); ui.pick = null;
   ui.park = t; ui.feat = null; ui.tool = 'park';
   drawDock(); makeGrips(); drawTray(); drawRibbons();
@@ -435,7 +436,8 @@ function steepText(f) {
 function suggest([a, b]) {
   if (heightAt(a.x, a.z) < heightAt(b.x, b.z)) [a, b] = [snapTop(b), a];
   const near = (p, q, d) => Math.hypot(p.x - q[0], p.z - q[1]) < d;
-  const avoid = (x, z) => (notMine(x, z) ? 60 : 0) + (state.buildings.some((q) => near(q, [x, z], BUILDINGS[q.type].r + 22)) ? 40 : 0) + (!near(a, [x, z], 120) && !near(b, [x, z], 120) && onTrail(x, z) ? 2 : 0);
+  const edge = [[30, 0], [-30, 0], [0, 30], [0, -30]];                          // stay clear of a border, because the line is rounded afterwards
+  const avoid = (x, z) => (notMine(x, z) ? 200 : edge.some(([p, q]) => notMine(x + p, z + q)) ? 20 : 0) + (state.buildings.some((q) => near(q, [x, z], BUILDINGS[q.type].r + 22)) ? 40 : 0) + (!near(a, [x, z], 120) && !near(b, [x, z], 120) && onTrail(x, z) ? 2 : 0);
   return route([a.x, a.z], [b.x, b.z], runOf({ style: ui.run }).grade, avoid).map(([x, z]) => ({ x, z }));
 }
 /** @private The stations a new area would take in. */

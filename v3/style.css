@@ -1,4 +1,4 @@
-/* Powder Day V2. Colours and lettering come from real ski-area signs: spruce green, white, patrol orange. */
+/* Powder Day V3. Colours and lettering come from real ski-area signs: spruce green, white, patrol orange. */
 :root{--bar:112px;--banner:0px;--row:0px;color-scheme:light;--side:348px;--spruce:#123f36;--deep:#0b2a24;--ink:#14211e;--soft:#53635e;--rule:#d9e0dd;--white:#fff;--wash:#f1f5f3;--patrol:#d93f12}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
@@ -279,3 +279,25 @@ body.slim:not(.night){--side:0px}
 @media(max-height:480px) and (min-width:600px){#event.asks{flex-flow:row;align-items:center;gap:14px;padding:8px 12px;max-width:calc(100% - 170px)}}
 #page h4{margin:16px 0 4px;font-size:15px}.venue{display:flex;align-items:center;gap:12px;margin:6px 0}.venue span{flex:1}.venue small{display:block;font-size:14px;font-weight:400;color:var(--soft)}.venue button{height:44px;padding:0 14px;border-radius:7px;background:var(--wash);font-weight:700}.picks .good{color:#17713d}
 .needs .yes small{color:var(--soft)}.needs+.wide{margin-top:14px}
+
+/* parts pickers: a row of joined choices */
+.seg{display:flex;gap:2px;margin-top:8px;border-radius:7px;overflow-x:auto;scrollbar-width:none}
+#tray .seg:first-child{margin-right:0}
+.seg button{flex:1 0 auto;padding:4px 12px;background:var(--wash);font-size:14px;line-height:1.2;white-space:nowrap}
+.seg button:first-child{border-radius:7px 0 0 7px}.seg button:last-child{border-radius:0 7px 7px 0}
+.seg button.on{background:var(--spruce);color:#fff}.seg button:disabled{opacity:.5}
+.seg small{display:block;font-size:13px;font-weight:400;opacity:.85}
+.paints{display:flex;gap:2px;margin:4px 0 0 -8px}
+.paints button{width:44px;display:grid;place-items:center}
+.paints i{width:26px;height:26px;border-radius:50%;box-shadow:inset 0 0 0 1px #0002}
+.paints .on i{box-shadow:0 0 0 3px #fff,0 0 0 6px var(--spruce)}
+
+/* what guests want, down the left edge */
+#asks{position:absolute;left:16px;top:calc(76px + var(--banner));display:grid;gap:6px;justify-items:start}
+#asks button{padding:0 14px;border-radius:7px;background:#fff;border-left:5px solid var(--patrol);font-size:14px;text-align:left;box-shadow:0 2px 10px #0b2a2444}
+.intro #asks,.picking #asks,.night #asks{display:none}
+#labels .peak.wild{opacity:.75;font-weight:600}
+#dock button{padding:0 24px}
+#guide:not([hidden])~#asks,#legend:not([hidden])~#asks{display:none}
+@media(max-width:860px){#asks{left:8px;top:calc(var(--bar) + var(--banner) + 8px)}#asks button{font-size:13px;padding:0 10px}.panel #asks{display:none}#dock button{padding:0 22px}}
+@media(min-width:861px){.kit{display:flex;flex-wrap:wrap;gap:0 10px}.kit .seg{flex:0 1 auto}}

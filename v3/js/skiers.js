@@ -16,6 +16,7 @@ import { broken } from './upkeep.js';
 import { lots, findLot, busStop } from './arrive.js';
 import { learning } from './areas.js';
 import { controlled } from './weather.js';
+import { bystanders } from './life.js';
 import { planMeals, foodNear, lure, SKI_TO_EAT } from './meals.js';
 
 export const FIG = 4;
@@ -187,6 +188,8 @@ function toLift(s, reach = 420, onSnow = false) {
   const far = s.runs ? reach : 900, lifts = liftsNear(s.x, s.z, far).filter(loading).flatMap((l) => [...(boardsAt(l, s.x, s.z, far) ? [l] : []), ...(s.runs && boardsMid(l, s.x, s.z) ? [l.m] : [])]).filter((q) => reachable(q).length);
   if (!lifts.length || (state.hour > 15.5 && !(s.late && nightOn())) || s.runs >= s.stay) return goHome(s);
   const q = pickBy(lifts, (p) => Math.max(...reachable(p).map((t) => fit(s, t))) / (1 + lineWait(p.l || p, p) * 0.065) ** 2 * appeal(s, p.l || p) * (hungry(s) ? lure((p.l || p).meal) : 1)), l = q.l || q;
+  // Faced with a very long line, many people get a coffee and try again later.
+  if (lineWait(l, q) > 50 && rnd() < 0.6 && (browse(s) || eatOut(s) || play(s, 500))) return mood(s, -2, `The line at ${l.name} can wait. Coffee first.`, 'line', l);
   const join = () => { s.mode = 'queue'; s.lift = l; s.from = q; s.wait = 0; q.queue.push(s); };
   if (q === l.m) moveTo(s, ...besideMid(l, 0, 0), 13, join, l); else if (onSnow) moveTo(s, l.x0 - l.dx * 16, l.z0 - l.dz * 16, 13, join, l); else walkTo(s, lineEnd(l), join, l, 11);
 }
@@ -485,7 +488,7 @@ export function stepCrowd(dt, priceMood) {
       if (!way && d <= go) { s.x = s.tx; s.z = s.tz; if (s.path) notice(s); s.then(); } else { s.x += dx / d * go; s.z += dz / d * go; s.yaw = Math.atan2(dx, dz); s.roll = 0; }
       s.y = heightAt(s.x, s.z);
       // Wading through the snow leaves footprints, and nobody likes it for long.
-      if (wade) { const k = Math.round(s.x / 6) * 1e4 + Math.round(s.z / 6); if (k !== s.step) { s.step = k; tread(s.x, s.z); if (!s.leaving) mood(s, -0.22, 'I’m up to my knees. Isn’t there a path?', 'path'); } }
+      if (wade) { const k = Math.round(s.x / 6) * 1e4 + Math.round(s.z / 6); if (k !== s.step) { s.step = k; tread(s.x, s.z); if (!s.leaving && (s.waded = (s.waded || 0) + 1) > 4) mood(s, -0.22, 'I’m up to my knees. Isn’t there a path?', 'path'); } }
     } else if (s.mode === 'carried') {
       if ((s.left -= dt) < 0) { s.x = s.end.x; s.z = s.end.z; s.then(); }
     } else if (s.mode === 'down') {
@@ -545,6 +548,8 @@ export function drawCrowd(mesh, skis, byMood) {
   }
   // Patrollers, in red.
   for (const c of patrol.calls) if (c.x !== undefined && n < FLEET) { o.position.set(c.x, heightAt(c.x, c.z), c.z); o.rotation.set(0, c.yaw || 0, 0); o.scale.setScalar(1.6); o.updateMatrix(); mesh.setColorAt(n, PATROL_RED); mesh.setMatrixAt(n++, o.matrix); ski(plank); }
+  // Hosts, shovelers, lessons and children at play.
+  for (const p of bystanders()) if (n < FLEET) { o.position.set(p.x, heightAt(p.x, p.z) + p.hop, p.z); o.rotation.set(0, p.yaw, 0); o.scale.setScalar(p.scale); o.updateMatrix(); mesh.setColorAt(n, p.color); mesh.setMatrixAt(n++, o.matrix); if (p.skis) ski(plank); }
   // Racked skis: a pair for each guest, leaning on the bars from one end to the other.
   for (const r of racks()) {
     const bars = r.open ? 3 : 1, long = r.open ? 14 : 8.4, each = Math.ceil(r.slots / 2 / bars);

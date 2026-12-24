@@ -24,7 +24,7 @@ export function setupScene(canvas) {
   renderer.shadowMap.type = T.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.toneMapping = T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
+  renderer.toneMappingExposure = 1.0;
   const scene = new T.Scene();
   scene.fog = new T.FogExp2(0xbfd2e4, 0.00016);
   const camera = new T.PerspectiveCamera(42, 1, 4, 16000);
@@ -78,9 +78,9 @@ function addSkyDome() {
 const LIGHT = [
   [5, -0.3, '#0b1630', '#1b2a47', '#9db8ff', 0.95, 0.7],
   [7, 0.05, '#4d76ad', '#f0b595', '#ffb27a', 1.4, 0.8],
-  [9, 0.34, '#3f7cc4', '#c6dcf0', '#fff0d8', 3.1, 1.05],
-  [12.5, 0.62, '#2f74c4', '#c9e0f4', '#fffaf0', 3.5, 1.15],
-  [15, 0.36, '#3f7cc0', '#d9deea', '#ffe6bf', 3.1, 1.0],
+  [8.4, 0.3, '#2866bb', '#93bdec', '#fff0dc', 3.7, 0.86],
+  [12.5, 0.44, '#1f60b8', '#8fbcee', '#fffaf2', 3.9, 0.9],
+  [15, 0.31, '#2c6ab8', '#a9c6ea', '#ffe2b4', 3.3, 0.8],
   [16.6, 0.13, '#46639c', '#f3b48c', '#ff9f5e', 2.3, 0.8],
   [17.6, 0.03, '#23345f', '#c5788a', '#ff8566', 0.8, 0.6],
   [19, -0.3, '#0b1630', '#1b2a47', '#9db8ff', 0.95, 0.7]
@@ -105,7 +105,7 @@ export function updateSky(hour, cloud, snowing, seconds, dt) {
   const dir = new T.Vector3(-swing * 0.95 + 0.12, high, 0.42 + 0.25 * (1 - Math.abs(swing))).normalize();
   sun.color.copy(L.sun); sun.intensity = L.power * 1.25 * (1 - cloud * 0.72);
   sky.color.copy(L.top).lerp(new T.Color(1, 1, 1), 0.22); sky.groundColor.copy(L.low).multiplyScalar(0.55);
-  view.treeMat.emissiveIntensity = 0.22 * (1 - night);
+  view.treeMat.emissiveIntensity = 0.09 * (1 - night);
   sky.intensity = L.fill * (0.72 + cloud * 0.75);
   scene.fog.color.copy(L.low);
   scene.fog.density = snowing ? 0.00052 : 0.00011 + cloud * 0.0001;
@@ -118,13 +118,13 @@ export function updateSky(hour, cloud, snowing, seconds, dt) {
   view.snow.material.uniforms.uEye.value.copy(camera.position);
   // Shadows are redrawn a few times a second and cover only what the camera is looking at.
   view.shadowAge += dt;
-  if (view.shadowAge > (view.idle ? 90 : 0.3)) {
+  if (view.shadowAge > (view.idle ? 90 : Math.min(innerWidth, innerHeight) < 600 ? 0.5 : 0.3)) {
     view.shadowAge = 0;
     detailForest(); stepDetail();
-    const reach = clamp(camera.position.distanceTo(controls.target) * 0.95, 160, 1500), cam = sun.shadow.camera;
+    const reach = clamp(camera.position.distanceTo(controls.target) * 1.25, 160, 2600), cam = sun.shadow.camera;
     sun.target.position.copy(controls.target);
-    sun.position.copy(controls.target).addScaledVector(dir, 3500);
-    cam.left = cam.bottom = -reach; cam.right = cam.top = reach; cam.near = 500; cam.far = 6500;
+    sun.position.copy(controls.target).addScaledVector(dir, 4200);
+    cam.left = cam.bottom = -reach; cam.right = cam.top = reach; cam.near = 500; cam.far = 8200;
     cam.updateProjectionMatrix();
     renderer.shadowMap.needsUpdate = true;
   }
@@ -168,11 +168,11 @@ function snowMaterial(surface) {
         #endif
         float n1=fbm(vW.xz*.018),n2=fbm(vW.xz*.11),steep=1.-up.y;
         float run=smoothstep(.2,.55,gRun+(n2-.5)*.25);
-        gRock=smoothstep(.235,.34,steep+(n1-.5)*.2+(n2-.5)*.13-uFresh*.035)*(1.-run);
+        gRock=smoothstep(.215,.3,steep+(n1-.5)*.2+(n2-.5)*.13-uFresh*.035)*(1.-run);
         vec3 snow=mix(vec3(.80,.87,.95),vec3(.93,.96,1.),n1*1.1);
-        snow*=1.-clamp(vAux.x,0.,1.)*.32;snow+=clamp(-vAux.x,0.,1.)*.10;
+        snow*=mix(vec3(1.),vec3(.52,.62,.78),clamp(vAux.x,0.,1.)*.85);snow+=clamp(-vAux.x,0.,1.)*.09;
         float strata=sin(vW.y*.42+n1*9.+vW.x*.02)*.5+.5;
-        vec3 rock=mix(vec3(.17,.165,.17),vec3(.33,.30,.275),strata*.55+n2*.5);
+        vec3 rock=mix(vec3(.075,.08,.095),vec3(.20,.185,.175),strata*.5+n2*.5);
         rock=mix(rock,snow,smoothstep(.45,.62,fbm(vec2(vW.x*.035+vW.z*.02,vW.y*.05)+n1*2.))*.8);
         diffuseColor.rgb=mix(snow,rock,gRock);
         float floor_=vAux.y*(1.-run)*(1.-gRock);
@@ -252,7 +252,7 @@ export function buildRanges() {
 }
 
 // How wooded a spot is, 0 to 1: thick on lower slopes, thinning to nothing at the tree line.
-const thick = (x, z) => smooth(0.3 - land.wood, 0.52 - land.wood, noise(x / 170 + 3, z / 170 - 8) * 0.65 + noise(x / 60, z / 60) * 0.35);
+const thick = (x, z) => smooth(0.4 - land.wood, 0.49 - land.wood, noise(x / 210 + 3, z / 210 - 8) * 0.78 + noise(x / 55, z / 55) * 0.22);
 const treeLine = (x, z) => lineAt(x, z) + (noise(x / 240, z / 240) - 0.5) * 130;
 export function forestAt(x, z, y, grade, wood = thick(x, z), line = treeLine(x, z)) {
   return clamp(wood * smooth(line, line - 90, y) * smooth(1.15, 0.75, grade) * (0.35 + 0.65 * smooth(4, 45, y)), 0, 1);

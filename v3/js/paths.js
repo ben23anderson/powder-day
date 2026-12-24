@@ -43,20 +43,20 @@ let zones = [], signature = '';
 function makeZone(hub, doors, more) {
   const all = [hub, ...doors], xs = [...all, ...more].map((p) => p.x), zs = [...all, ...more].map((p) => p.z), x0 = Math.min(...xs) - 40, z0 = Math.min(...zs) - 40;
   const W = Math.ceil((Math.max(...xs) + 40 - x0) / CELL), H = Math.ceil((Math.max(...zs) + 40 - z0) / CELL), n = W * H;
-  const q = { x0, z0, W, H, n, hub, doors, fields: new Map(), h: new Float32Array(n), snow: new Float32Array(n), net: new Uint8Array(n) };
+  const q = { x0, z0, W, H, n, hub, doors, fields: new Map(), h: new Float32Array(n), snow: new Float32Array(n), net: new Uint8Array(n), firm: new Uint8Array(n) };
   q.cell = (x, z) => clamp(((z - z0) / CELL) | 0, 1, H - 2) * W + clamp(((x - x0) / CELL) | 0, 1, W - 2);
   q.at = (k) => [x0 + (k % W + 0.5) * CELL, z0 + ((k / W | 0) + 0.5) * CELL];
   q.has = (x, z) => x > x0 && z > z0 && x < x0 + W * CELL && z < z0 + H * CELL;
-  const round = (x, z, r, c) => { for (let dz = -r; dz <= r; dz += 3) for (let dx = -r; dx <= r; dx += 3) if (dx * dx + dz * dz <= r * r && q.has(x + dx, z + dz)) { const k = q.cell(x + dx, z + dz); q.snow[k] = Math.max(q.snow[k], c); } };
+  const round = (x, z, r, c, firm = 1) => { for (let dz = -r; dz <= r; dz += 3) for (let dx = -r; dx <= r; dx += 3) if (dx * dx + dz * dz <= r * r && q.has(x + dx, z + dz)) { const k = q.cell(x + dx, z + dz); q.snow[k] = Math.max(q.snow[k], c); q.firm[k] |= firm; } };
   for (let k = 0; k < n; k++) { const [x, z] = q.at(k); q.h[k] = heightAt(x, z); q.snow[k] = 1; }
   for (const t of state.trails) for (const p of t.line) round(p[0], p[1], t.width / 2, 2.4);
   for (const r of state.roads || []) { const l = r.line; for (let i = 1; i < l.length; i++) for (let s = 0; s <= 1; s += 0.1) round(lerp(l[i - 1][0], l[i][0], s), lerp(l[i - 1][1], l[i][1], s), r.width / 2, 2); }
-  for (const f of state.fences) for (const [x, z] of along(f.pts, 3)) round(x, z, 2, 14);       // people go round a fence if they can
+  for (const f of state.fences) for (const [x, z] of along(f.pts, 3)) round(x, z, 2, 14, 0);       // people go round a fence if they can
   for (const l of state.lifts) for (let d = 4; d < 54; d += 4) round(l.x0 - l.dx * d, l.z0 - l.dz * d, 9, 5);
   const wall = 1e4;
   for (const b of state.buildings) {
-    if (b.type !== 'parking') round(b.x, b.z, b.type === 'rack' ? 3 : BUILDINGS[b.type].r * 0.66, wall);
-    else for (let ox = -46; ox <= 46; ox += 3) for (let oz = -36; oz <= 36; oz += 3) { const p = turned(b, ox, oz); if (q.has(p.x, p.z)) q.snow[q.cell(p.x, p.z)] = wall; }
+    if (b.type !== 'parking') round(b.x, b.z, b.type === 'rack' ? 3 : BUILDINGS[b.type].r * 0.66, wall, 0);
+    else for (let ox = -51; ox <= 51; ox += 3) for (let oz = -45; oz <= 45; oz += 3) { const p = turned(b, ox, oz); if (q.has(p.x, p.z)) { const k = q.cell(p.x, p.z); q.snow[k] = Math.max(q.snow[k], 1.2); q.firm[k] = 1; } }     // people walk between the cars
   }
   round(...atBase(0, 20), 11, wall);
   for (const p of all) { p.k = q.cell(p.x, p.z); q.snow[p.k] = Math.min(q.snow[p.k], 1); }
@@ -144,12 +144,12 @@ export function wayTo(x, z, tx, tz) {
   return k === goal ? null : q.at(k);
 }
 
-// Whether a spot is on a path or the village square, or on ground nobody would draw one on.
+// Whether a spot is on a path or the village square, or on firm ground: runs, roads, lots and lift lines.
 export function onPath(x, z) {
   const q = zones.find((r) => r.has(x, z));
   if (!q) return true;
   const k = q.cell(x, z);
-  return !!(q.net[k] || q.net[k + 1] || q.net[k - 1] || q.net[k + q.W] || q.net[k - q.W]) || gap(x, z, PLAZA.x, PLAZA.z) < 40;
+  return !!(q.firm[k] || q.net[k] || q.net[k + 1] || q.net[k - 1] || q.net[k + q.W] || q.net[k - q.W]) || gap(x, z, PLAZA.x, PLAZA.z) < 40;
 }
 // Feet through the snow. Worn spots are kept on a 6 m grid, fade each night, and show on the ground.
 const STEP = 6;

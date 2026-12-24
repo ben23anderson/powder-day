@@ -200,10 +200,24 @@ function settle(h) {
   }
 }
 const STEPS4 = [1, V, -1, -V];
+/** @private Above the trees the rock breaks into spurs, gullies and cliff bands, all falling away from the summits. */
+function crags(h) {
+  const soft = (x, z) => 1 - 0.8 * pull('family', x, z);
+  for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
+    const k = j * V + i, high = smooth(land.line - 90, land.line + 130, h[k]);
+    if (!high) continue;
+    const x = i * CELL - HALF, z = j * CELL - HALF, wx = x + (noise(x / 90, z / 90) - 0.5) * 60, wz = z + (noise(x / 90 + 7, z / 90) - 0.5) * 60, up = high * soft(x, z) * lerp(0.7, 1.25, land.steep);
+    h[k] += up * ((ribs(wx / 210 + 3, wz / 210) - 0.55) * 78 + (ribs(wx / 74, wz / 74 + 9) - 0.55) * 26);
+    // Cliff bands: ledges at a few heights, only here and there.
+    const step = 46, t = h[k] / step, ledge = smooth(0.52, 0.7, noise(x / 120 + 11, z / 120)) * up;
+    h[k] += ledge * step * 0.55 * (smooth(0.35, 0.65, t - Math.floor(t)) - (t - Math.floor(t)));
+  }
+}
 /** @private A narrow chute with standing walls and a fan below. */
 function carve(h, { x0, z0, x1, z1, w, deep }) {
   const len = Math.hypot(x1 - x0, z1 - z0), dx = (x1 - x0) / len, dz = (z1 - z0) / len;
-  around((x0 + x1) / 2, (z0 + z1) / 2, len / 2 + 90, (k, _, x, z) => { const a = (x - x0) * dx + (z - z0) * dz, b = Math.abs((x - x0) * dz - (z - z0) * dx), e = smooth(-10, 25, a) * (1 - smooth(len * 0.62, len, a)); h[k] += e * (deep * 0.6 * smooth(w * 0.8, w * 1.7, b) * (1 - smooth(w * 2.2, w * 5.2, b)) - deep * 0.55 * (1 - smooth(w * 0.5, w * 1.5, b))); });
+  // It wanders a little on the way down, and its walls come and go.
+  around((x0 + x1) / 2, (z0 + z1) / 2, len / 2 + 90, (k, _, x, z) => { const a = (x - x0) * dx + (z - z0) * dz, bend = (noise(a / 85 + x0, 3) - 0.5) * 46 * smooth(0, 60, a), b = Math.abs((x - x0) * dz - (z - z0) * dx - bend), e = smooth(-10, 25, a) * (1 - smooth(len * 0.55, len, a)) * (0.45 + 0.75 * layers(x / 38, z / 38, 2)); h[k] += e * (deep * 0.6 * smooth(w * 0.8, w * 1.7, b) * (1 - smooth(w * 2.2, w * 5.2, b)) - deep * 0.55 * (1 - smooth(w * 0.5, w * 1.5, b))); });
 }
 /** @private Lift a summit back to its height after the rain, and move the peak to its true top. */
 function crown(h, p) {
@@ -219,7 +233,7 @@ export function generate() {
   farAt = {};
   outline(h);
   for (const b of land.bowls) dish(h, b);
-  rivers(h); erode(h, land.seed, 7000); settle(h);
+  rivers(h); erode(h, land.seed, 7000); settle(h); crags(h);
   for (const c of land.chutes) carve(h, c);
   for (const p of land.peaks) crown(h, p);
   // The edges meet the mountains beyond.
@@ -252,7 +266,7 @@ export function route(from, to, grade = 0.25, avoid = () => 0, map = terrain.h) 
     for (const [a, b] of MOVES) {
       const nx = x + a * S, nz = z + b * S;
       if (Math.abs(nx) > HALF - 60 || Math.abs(nz) > HALF - 60) continue;
-      const d = Math.hypot(a, b) * S, q = id(nx, nz), g = (high[k] - high[q]) / d, w = c + d * (1 + (g < 0.03 ? 140 * (0.03 - g) : 0) + Math.abs(g - grade) * 5 + avoid(nx, nz));
+      const d = Math.hypot(a, b) * S, q = id(nx, nz), g = (high[k] - high[q]) / d, w = c + d * (1 + (g < 0.03 ? 140 * (0.03 - g) : 0) + (g > grade ? 220 * (g - grade) ** 2 : 0) + Math.abs(g - grade) * 4 + avoid(nx, nz));
       if (w < cost[q]) { cost[q] = w; back[q] = k; push(w, q); }
     }
   }

@@ -17,6 +17,7 @@ import { layRoads } from './roads.js';
 import { setSite, atBase } from './site.js';
 import { writeSave } from './saves.js';
 import { lots } from './arrive.js';
+import { setLife } from './life.js';
 import { areaAt, together, outline, planeOf, outBy } from './areas.js';
 import { LIFTS, EXTRAS, canHave, MID, BUILDINGS, PLAZA, LAST, fullLevel } from './data.js';
 
@@ -301,6 +302,7 @@ function showModels() {
   view.cars.userData.bays = bays.length;
   g.add(view.cars);
   view.scene.add(g);
+  setLife();
 }
 
 export const countOf = (type) => state.lifts.filter((l) => (LIFTS[l.type].mids ? 'gondola' : l.type) === type).length + state.buildings.filter((b) => b.type === type).length;

@@ -3,6 +3,7 @@ import { heightAt, clamp, rng } from './terrain.js';
 import { state, openTrails, countOf, runsFrom } from './resort.js';
 import { LIFTS, BUILDINGS, specOf, NAMES_OF_RIDERS, PLAZA } from './data.js';
 import { fencedBy } from './fences.js';
+import { endSummer } from './summer.js';
 import { groomedShare, patrolShare, patrolled, parkCover } from './ops.js';
 
 const rnd = rng(77);
@@ -309,7 +310,7 @@ export const held = (l) => !!l.hold && state.hour >= l.hold[0] && state.hour < l
 // ------------------------------------------------------------ the turn of the year
 export const newSeason = (no = 1, day = 1) => ({ no, day, booked: [], profit: 0, guests: 0, best: 0 });
 export function endSeason(choice) {
-  state.perks.push(choice);
+  state.perks.push(choice); endSummer();
   state.season = newSeason(state.season.no + 1, 0);     // the morning makes it day 1
   const y = state.date.getFullYear() + (state.date.getMonth() > 6 ? 1 : 0);
   state.date = new Date(`${y}-12-18T12:00`);          // the next morning is opening day

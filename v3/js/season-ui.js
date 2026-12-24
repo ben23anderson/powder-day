@@ -1,9 +1,11 @@
 // Screens for the season: calendar and events, stars and trophies, tomorrow's decision, the winter recap and the first steps.
 import { state, openTrails } from './resort.js';
 import { $, ui, money } from './ui.js';
-import { onFilm, nightReady, runsFor, hostRun, picked, wishes, liftsTo, SEASON, EVENTS, PERKS, freeDays, bookedOn, ready, live, medal, purseOf, planChoices, planFor, kindOn, openCall, perkChoices, stars, starParts, troubleText } from './events.js';
+import { onFilm, nightReady, runsFor, hostRun, picked, wishes, liftsTo, SEASON, EVENTS, PERKS, freeDays, bookedOn, ready, live, medal, purseOf, planChoices, planFor, kindOn, openCall, stars, starParts, troubleText } from './events.js';
 import { STAGES } from './data.js';
 import { wornTomorrow, hirePrice } from './economy.js';
+import { summerHtml, aimText } from './summer.js';
+import { windHold, windWord, steepGround } from './weather.js';
 
 const DAY = 864e5, dayDate = (d) => new Date(state.date.getTime() + (d - state.season.day) * DAY), weekday = (d, long) => dayDate(d).toLocaleDateString('en-US', { weekday: long ? 'long' : 'short' });
 /** @private */
@@ -57,8 +59,10 @@ export function starsHtml() {
   return `<div class="price"><h2>${n} star resort</h2>${starsRow(n)}</div><p>${n >= 5 ? 'As good as it gets.' : `Holding you back: <b>${weak.name.toLowerCase()}</b>. ${weak.tip}`}</p>
     <div class="parts">${parts.map((p) => `<span>${p.name}</span><span class="bar"><i style="width:${Math.round(p.score * 100)}%"></i></span>`).join('')}</div>`;
 }
+/** @private This winter's goal, once there is one. */
+function aimHtml() { const a = aimText(); return a ? `<h3>This winter’s goal</h3><div class="goal"><div><span>${a.name}</span><span>${money(a.pay)}</span></div><div class="bar"><i style="width:${Math.min(100, a.have / a.need * 100)}%"></i></div></div>` : ''; }
 export function seasonHtml() {
-  return `<h3>Winter bonuses</h3><p>${state.perks.length ? state.perks.map((k) => PERKS[k].name).join(', ') : `You pick one when this winter ends, after day ${SEASON}.`}</p>
+  return `${aimHtml()}<h3>Winter bonuses</h3><p>${state.perks.length ? state.perks.map((k) => PERKS[k].name).join(', ') : `You pick one when this winter ends, after day ${SEASON}.`}</p>
     <h3>Trouble</h3><p>Now and then wind, a storm or a worn lift needs a decision. You always hear the evening before.</p><button class="wide quiet" data-do="calm" aria-pressed="${!!state.calm}">${state.calm ? 'Calm mountain is on. Turn trouble back on' : 'Switch to a calm mountain'}</button>`;
 }
 
@@ -91,19 +95,18 @@ function wornHtml() {
 }
 export function tomorrowHtml() {
   if (state.season.day >= SEASON) {
-    const s = state.season;
-    return `<div class="up"><h2>Winter ${s.no} is over</h2><p>${s.guests.toLocaleString('en-US')} guests, ${money(s.profit)} cleared, best day ${money(s.best)}. You finish on ${stars()} stars${state.trophies.some((t) => t.season === s.no) ? ` with ${state.trophies.filter((t) => t.season === s.no).length} new ${state.trophies.filter((t) => t.season === s.no).length === 1 ? 'trophy' : 'trophies'}` : ''}.</p></div>
-      <h3>Pick a bonus to keep for good</h3><div class="picks">${perkChoices().map((k) => `<button data-do="perk" data-v="${k}" class="${ui.perk === k ? 'on' : ''}" aria-pressed="${ui.perk === k}">${PERKS[k].name}<small>${PERKS[k].note}</small></button>`).join('')}</div>`;
+    return summerHtml();
   }
+  const windy = state.calm ? [] : state.lifts.filter((l) => windHold(l, state.windNext));
   const b = bookedOn(state.season.day + 1), q = state.trouble && troubleText(), sky = { clear: 'Clear', cloud: 'Cloudy', snow: 'Snow' }[state.tomorrow];
-  return `<h3>Tomorrow, ${weekday(state.season.day + 1, true)}</h3><p>${sky} in the forecast.${b && !b.off ? ` ${EVENTS[b.key].name} day${EVENTS[b.key].runs ? ` on ${EVENTS[b.key].venue(state.season.day + 1 - b.day)?.name}` : ''}.${ready(b.key) ? ' Everything is ready.' : ''}` : ''}</p>${b && !b.off && !ready(b.key) ? `<p class="bad">Not ready yet. Still missing: ${EVENTS[b.key].needs().filter((n) => !n.done).map((n) => n.name.toLowerCase()).join(', ')}.${wornTomorrow().length ? ' Hiring a snowcat below may fix it.' : ''} If it isn’t fixed by morning, the event is called off and you lose half the cost.</p>` : ''}
+  return `<h3>Tomorrow, ${weekday(state.season.day + 1, true)}</h3><p>${sky} in the forecast. ${windWord(state.windNext)}.${windy.length ? ` Wind will hold ${new Intl.ListFormat('en').format(windy.map((l) => l.name))} in the morning.` : ''}${state.weather === 'snow' && openTrails().some(steepGround) ? ' If more than 6 inches fall tonight, patrol opens bowls and chutes later in the morning. More patrollers open them sooner.' : ''}${b && !b.off ? ` ${EVENTS[b.key].name} day${EVENTS[b.key].runs ? ` on ${EVENTS[b.key].venue(state.season.day + 1 - b.day)?.name}` : ''}.${ready(b.key) ? ' Everything is ready.' : ''}` : ''}</p>${b && !b.off && !ready(b.key) ? `<p class="bad">Not ready yet. Still missing: ${EVENTS[b.key].needs().filter((n) => !n.done).map((n) => n.name.toLowerCase()).join(', ')}.${wornTomorrow().length ? ' Hiring a snowcat below may fix it.' : ''} If it isn’t fixed by morning, the event is called off and you lose half the cost.</p>` : ''}
     ${b && !b.off && ready(b.key) ? planHtml(b) : ''}${wornHtml()}
     ${q ? `<div class="trouble"><b>${q.title}</b><p>${q.text}</p><div class="picks">${q.picks.map(([k, n]) => `<button data-do="settle" data-v="${k}" class="${state.trouble.choice === k ? 'on' : ''}" aria-pressed="${state.trouble.choice === k}">${n}</button>`).join('')}</div></div>` : ''}`;
 }
 
 // One line for phones, where the calendar is out of sight: tomorrow's sky and the next event.
 export function nextLine() {
-  const b = state.season.booked.filter((q) => !q.off && q.day > state.season.day).sort((p, q) => p.day - q.day)[0], sky = { clear: 'Clear', cloud: 'Cloudy', snow: 'Snow' }[state.tomorrow];
+  const b = state.season.booked.filter((q) => !q.off && q.day > state.season.day).sort((p, q) => p.day - q.day)[0], sky = `${{ clear: 'Clear', cloud: 'Cloudy', snow: 'Snow' }[state.tomorrow]}${state.windNext > 0.5 ? ', windy' : ''}`;
   return `Next: ${sky.toLowerCase()}${b ? `<br>${weekday(b.day)}: ${EVENTS[b.key].name}` : `<br>Day ${state.season.day} of ${SEASON}`}`;
 }
 // The strip under the top bar while an event is on, or on the morning of one.

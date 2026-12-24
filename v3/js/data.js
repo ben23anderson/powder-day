@@ -34,12 +34,15 @@ export const EXTRAS = {
   loader: { name: 'Loading carpet', note: 'Chairs load 15% faster', cost: 22000, perM: 0 }
 };
 export const canHave = (type) => !LIFTS[type].cabin && !LIFTS[type].surface;
+// The shapes a lift can take, and which one a type is.
+export const BODIES = { tow: 'Surface', chair: 'Chairlift', gondola: 'Gondola', link: 'Village link', tram: 'Tram' };
+export const bodyOf = (type) => { const d = LIFTS[type]; return d.tram ? 'tram' : d.link ? 'link' : d.surface ? 'tow' : d.cabin ? 'gondola' : 'chair'; };
 export const PAINTS = { spruce: '#1d5a4c', red: '#c9361f', blue: '#1f5fae', gold: '#d99a1c', black: '#262c31', white: '#e6ebee' };
 // Guests an hour, by the clock in the game.
 export const capacity = (type, extras = {}) => { const d = LIFTS[type]; return Math.round(4 * d.seats * (d.tram ? 1 / 45 : d.speed / d.gap) * (extras.loader && canHave(type) ? 1.15 : 1) * 120 / 10) * 10; };
 
-// These mountains are bigger, so every ropeway runs a little faster than life.
-for (const l of Object.values(LIFTS)) if (!l.surface || l.high) l.speed *= 1.35;
+// These mountains are bigger, so every ropeway runs a little faster than life and carries more.
+for (const l of Object.values(LIFTS)) if (!l.surface || l.high) { l.speed *= 1.35; if (l.gap) l.gap *= 0.7; }
 
 // What a gondola's middle station costs. People get on and off there, and a high-speed one can turn.
 export const MID = 60000;

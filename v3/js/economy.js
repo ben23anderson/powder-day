@@ -7,9 +7,10 @@ import { LIFTS, BUILDINGS, specOf, STAGES, LAST } from './data.js';
 import { FLEET } from './models.js';
 import { featUpkeep } from './park.js';
 import { CAT, LIGHTS, catCount, groomTonight, nightOn, nightShare, closing, patrol, patrolShare } from './ops.js';
-import { hosted, bookedOn, EVENTS, openEvent, closeEvent, forecastTrouble, startTrouble, perk, medal } from './events.js';
+import { hosted, bookedOn, EVENTS, SEASON, openEvent, closeEvent, forecastTrouble, startTrouble, perk, medal } from './events.js';
 import { mendTonight, wearDay, broken, charm } from './upkeep.js';
 import { condition } from './lenses.js';
+import { startSummer } from './summer.js';
 import { gunBill, makeSnow, rollWeather, openMountain, steepGround } from './weather.js';
 import { fadeWorn, wantedPath } from './paths.js';
 import { overnight, roughAt, trimmed } from './runs.js';
@@ -21,7 +22,7 @@ export const COSTS = ['lifts', 'staff', 'grooming', 'snow', 'upkeep', 'lights', 
 export const DAY_SPEED = 1 / 120;   // game hours per second at normal speed
 const rnd = rng(42);
 
-const RIDES = 4.25;                   // lift rides in a typical guest's day, which turns the worth of a day into a fair price per ride
+export const RIDES = 6.5;                    // lift rides in a typical guest's day, which turns the worth of a day into a fair price per ride
 
 export const loanLimit = () => [250000, 900000, 2500000, 5000000, 8000000, 12000000][state.stage];
 
@@ -173,6 +174,7 @@ export function closeDay() {
   Object.assign(state.last, { notes: reasons(), show });
   Object.assign(state.season, { profit: state.season.profit + profit, guests: state.season.guests + guests, best: Math.max(state.season.best, profit) });
   forecastTrouble();
+  if (state.season.day >= SEASON) startSummer();
   state.night = true;
   clearCrowd();
 }

@@ -5,14 +5,14 @@ import { heard, volume } from './sound.js';
 
 // What each key does, in the order the menu lists them. `keys` is what's printed; the letters themselves are matched in KEYS.
 const LIST = [
-  ['Tools', [['V', 'Select'], ['L', 'Lifts'], ['T', 'Trails'], ['B', 'Build'], ['P', 'Terrain park'], ['G', 'Trees'], ['M', 'Map views']]],
+  ['Tools', [['V', 'Select'], ['L', 'Lifts'], ['T', 'Runs'], ['B', 'Build'], ['P', 'Terrain park'], ['G', 'Trees'], ['M', 'Map views']]],
   ['Time', [['1 2 3', 'Normal, fast, fastest'], ['Space', 'Pause or resume'], ['N', 'Skip to evening, or open the next morning']]],
   ['Building', [['Enter', 'Build what you’ve placed'], ['Esc', 'Cancel, or open the menu'], [', .', 'Turn a building left or right'], ['Backspace', 'Take back the last point'], ['Z', 'Undo'], ['Shift Z', 'Redo']]],
   ['View', [['W A S D', 'Move. Arrow keys work too'], ['Q E', 'Turn'], ['R F', 'Tilt'], ['+ −', 'Zoom'], ['C', 'Face the mountain'], ['Home', 'See the whole mountain'], ['I', 'Show or hide the side panel'], ['J', 'Jump to today’s event'], ['U', 'Sound on or off'], ['H', 'Open or close this menu']]]
 ];
 const TOOLS = { v: 'look', l: 'lift', t: 'trail', b: 'building', p: 'park', g: 'trees', m: 'views' }, SPEEDS = { 1: 1, 2: 3, 3: 8 };
 const FEEL = [['pan', 'Moving', 'Dragging the ground, and W A S D'], ['turn', 'Turning and tilting', 'Right-drag, twisting two fingers, and Q E R F'], ['zoom', 'Zooming', 'Scroll wheel, trackpad, pinch, and +\u00a0−']];
-const KEY = 'powder-day-feel';
+const KEY = 'powder-day-v3-feel';
 let before = null;                   // the speed to go back to when the menu closes
 
 /** @private */

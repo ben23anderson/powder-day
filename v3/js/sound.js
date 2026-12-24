@@ -9,7 +9,7 @@ import { live, standsFor } from './events.js';
 import { ui, $ } from './ui.js';
 import { view } from './scene.js';
 
-const KEY = 'powder-day-sound', RATE = 24000, CLIPS = ['hiss', 'chatter', 'cheer', 'clank', 'cowbell', 'knock', 'door', 'car', 'band'];
+const KEY = 'powder-day-v3-sound', RATE = 24000, CLIPS = ['hiss', 'chatter', 'cheer', 'clank', 'cowbell', 'knock', 'door', 'car', 'band'];
 const clips = {}, due = { clank: 0, car: 2, bell: 0 };
 export const sound = { volume: 0.7, muted: false, ctx: null, now: {} };       // `now` is how loud each sound was last asked to be
 let master, loops = null, wait = 0, joy = 0, seen = 0, wasOver = false;

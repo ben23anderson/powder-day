@@ -171,7 +171,7 @@ const FINISHED = {
   },
   grand(o, { wing, gable, chimney, terrace, firePit, style }) {
     wing(o, 60, 18, 7, 0, -6, 0, PLASTER); for (const s of [-1, 1]) { wing(o, 36, 17, 6, s * 27, 6, SIDE, PLASTER); wing(o, 14, 14, 10, s * 27, -6, 0, STONE); chimney(o, s * 14, -6, 33); }
-    wing(o, 18, 18, 11, 0, -4, 0, STONE); gable(o, 18, 8, 6); o.body.push(cone(4, 14, style().roof === SNOW ? '#2f5b46' : style().roof, 0, 42, -4, 6));
+    wing(o, 18, 18, 11, 0, -4, 0, STONE); gable(o, 18, 8, 6); o.body.push(cone(4, 14, '#2f5b46', 0, 42, -4, 6));
     o.body.push(box(18, 0.8, 12, style().trim, 0, 5.6, 10), ...[-8, -3, 3, 8].map((x) => tube(0.6, 0.6, 5.6, STONE, x, 0, 15)), box(20, 0.5, 12, STONE, 0, 0.2, 28), box(17, 0.3, 9, '#3fb6c6', 0, 0.7, 28)); terrace(o, 5, -13, 22, 4.4); firePit(o, 14, 22);
   },
   station(o, { wing, style }) {

@@ -2,10 +2,14 @@
 
 // `swift` names a chair's high-speed version and `slow` its fixed-grip one. Surface lifts pull skiers along the snow and can only be `max` metres long.
 export const LIFTS = {
-  carpet: { name: 'Magic carpet', note: 'For first-timers', seats: 1, speed: 4, gap: 6, cost: 6000, perM: 15, run: 250, worth: 3, surface: true, max: 260 },
-  rope: { name: 'Rope tow', note: 'Quick laps for a park', seats: 1, speed: 7, gap: 10, cost: 8000, perM: 12, run: 350, worth: 3, surface: true, max: 420 },
+  carpet: { name: 'Magic carpet', note: 'For first-timers', seats: 1, speed: 4, gap: 6, cost: 6000, perM: 15, run: 250, worth: 3, surface: true, max: 260, fare: 0.25 },
+  rope: { name: 'Rope tow', note: 'Quick laps for a park', seats: 1, speed: 7, gap: 10, cost: 8000, perM: 12, run: 350, worth: 3, surface: true, tow: true, max: 420, fare: 0.25 },
+  platter: { name: 'Platter lift', note: 'One person at a time, and wind never stops it', seats: 1, speed: 7.5, gap: 9, cost: 10000, perM: 12, run: 350, worth: 4, surface: true, high: true, max: 600, fare: 0.6 },
+  tbar: { name: 'T-bar', note: 'Two at a time, and wind never stops it', seats: 2, speed: 7.5, gap: 14, cost: 14000, perM: 16, run: 500, worth: 5, surface: true, high: true, max: 900, fare: 0.7 },
   double: { name: 'Double chair', seats: 2, speed: 7, gap: 26, cost: 30000, perM: 22, run: 1100, worth: 9, swift: 'fastDouble' },
   fastDouble: { name: 'High-speed double', seats: 2, speed: 12, gap: 32, cost: 60000, perM: 40, run: 2000, worth: 13, slow: 'double', stage: 1 },
+  triple: { name: 'Triple chair', seats: 3, speed: 7, gap: 30, cost: 40000, perM: 29, run: 1500, worth: 11, swift: 'fastTriple' },
+  fastTriple: { name: 'High-speed triple', seats: 3, speed: 12, gap: 32, cost: 78000, perM: 49, run: 2600, worth: 16, slow: 'triple', stage: 1 },
   fixed: { name: 'Quad chair', seats: 4, speed: 7, gap: 34, cost: 50000, perM: 36, run: 1900, worth: 13, swift: 'quad' },
   quad: { name: 'High-speed quad', seats: 4, speed: 12, gap: 32, cost: 95000, perM: 58, run: 3200, worth: 20, slow: 'fixed', stage: 1 },
   slowSix: { name: 'Six-pack', seats: 6, speed: 7, gap: 36, cost: 85000, perM: 55, run: 3000, worth: 17, swift: 'six', stage: 1 },
@@ -18,8 +22,24 @@ export const LIFTS = {
   gondola: { name: 'High-speed 8-person gondola', note: 'Warm cabins. Can turn at a middle station', seats: 8, speed: 14, gap: 62, cost: 300000, perM: 120, run: 7800, worth: 38, cabin: true, mids: true, slow: 'slowGondola', stage: 2 },
   slowGondola10: { name: '10-person gondola', note: 'Warm cabins. Can take a middle station', seats: 10, speed: 8, gap: 52, cost: 270000, perM: 110, run: 6700, worth: 31, cabin: true, mids: true, swift: 'gondola10', stage: 2 },
   gondola10: { name: 'High-speed 10-person gondola', note: 'Warm cabins. Can turn at a middle station', seats: 10, speed: 14, gap: 64, cost: 400000, perM: 145, run: 9700, worth: 44, cabin: true, mids: true, slow: 'slowGondola10', stage: 2 },
+  cabriolet: { name: 'Cabriolet', note: 'Open-air cabins from a far parking lot to the village', seats: 8, speed: 9, gap: 40, cost: 55000, perM: 45, run: 900, worth: 4, cabin: true, link: true },
+  pulse: { name: 'Pulse gondola', note: 'Cabins in groups of four, to link a far lot or a second village', seats: 8, speed: 13, gap: 26, cost: 95000, perM: 62, run: 1500, worth: 7, cabin: true, link: true, stage: 1 },
   tram: { name: 'Aerial tram', note: 'Two cabins of 100. Sells its own ticket', seats: 25, speed: 22, cost: 600000, perM: 200, run: 11500, worth: 50, cabin: true, tram: true, stage: 3 }
 };
+
+// Extras for a chairlift. `perM` is added for every metre of rope.
+export const EXTRAS = {
+  bubble: { name: 'Bubble', note: 'Guests stay warm in wind and snow', cost: 18000, perM: 8 },
+  heat: { name: 'Heated seats', note: 'Everyone gets off happier', cost: 26000, perM: 10 },
+  loader: { name: 'Loading carpet', note: 'Chairs load 15% faster', cost: 22000, perM: 0 }
+};
+export const canHave = (type) => !LIFTS[type].cabin && !LIFTS[type].surface;
+export const PAINTS = { spruce: '#1d5a4c', red: '#c9361f', blue: '#1f5fae', gold: '#d99a1c', black: '#262c31', white: '#e6ebee' };
+// Guests an hour, by the clock in the game.
+export const capacity = (type, extras = {}) => { const d = LIFTS[type]; return Math.round(4 * d.seats * (d.tram ? 1 / 45 : d.speed / d.gap) * (extras.loader && canHave(type) ? 1.15 : 1) * 120 / 10) * 10; };
+
+// These mountains are bigger, so every ropeway runs a little faster than life.
+for (const l of Object.values(LIFTS)) if (!l.surface || l.high) l.speed *= 1.35;
 
 // What a gondola's middle station costs. People get on and off there, and a high-speed one can turn.
 export const MID = 60000;
@@ -34,7 +54,9 @@ export const BUILDINGS = {
   school: { group: 'base', name: 'Ski school', tiers: ['Lesson hut', 'Ski school', 'Snow sports academy'], note: 'Lessons for beginners', cost: 35000, run: 1500, r: 18, lessons: 400, worth: 5 },
   shop: { group: 'base', name: 'Rental shop', tiers: ['Rental shed', 'Rental shop', 'Demo center'], note: 'Skis and boots for guests who arrive without', cost: 30000, run: 1000, r: 16, rentals: 300, worth: 4 },
   parking: { group: 'base', name: 'Parking lot', tiers: ['Parking lot', 'Parking deck'], full: 1, note: 'More guests can get here', cost: 25000, run: 300, r: 52, cars: 900, worth: 0 },
+  shuttle: { group: 'base', name: 'Shuttle stop', tiers: ['Shuttle stop'], full: 1, note: 'Buses bring guests in from far parking lots', cost: 30000, run: 700, r: 10, worth: 1 },
   rack: { group: 'base', name: 'Ski rack', tiers: ['Ski rack', 'Covered racks'], full: 1, note: 'Guests leave skis here to walk', cost: 8000, run: 40, r: 9, rack: 108, worth: 0 },
+  waffle: { group: 'food', name: 'Waffle cabin', tiers: ['Waffle cabin'], full: 1, note: 'A sweet smell and a cheerful line', cost: 12000, run: 260, r: 7, food: 11, seats: 20, worth: 2 },
   cafe: { group: 'food', name: 'Café', tiers: ['Coffee cart', 'Café', 'Bakery café'], note: 'Small and cheap, fits anywhere', cost: 20000, run: 500, r: 12, food: 15, seats: 32, worth: 3 },
   restaurant: { group: 'food', name: 'Restaurant', tiers: ['Grill', 'Restaurant', 'Fine dining'], note: 'Higher spend per visit', cost: 45000, run: 1300, r: 20, food: 44, seats: 60, rack: 36, worth: 9 },
   bar: { group: 'food', name: 'Après bar', tiers: ['Beer garden', 'Après bar', 'Music hall'], note: 'Guests stop in on their way home', cost: 40000, run: 1100, r: 18, apres: 24, seats: 80, rack: 36, worth: 6 },
@@ -76,6 +98,7 @@ export const BUILDINGS = {
   garden: { group: 'landmark', site: true, days: 2, name: 'Winter garden', note: 'Palm trees under glass. Bad weather and weekdays draw 15% more', cost: 6500000, run: 11000, r: 40, worth: 28, stage: 3 },
   grand: { group: 'landmark', site: true, days: 2, name: 'Grand mountain hotel', note: '450 rooms, and evenings to remember. Evening spending rises 40%', cost: 9000000, run: 26000, r: 52, beds: 450, worth: 40, stage: 3 },
   station: { group: 'landmark', site: true, days: 2, name: 'Alpine railway station', note: 'Trains from the city. 3,000 guests a day need no parking', cost: 15000000, run: 20000, r: 46, trains: 3000, worth: 50, stage: 4 },
+  pond: { group: 'crew', name: 'Snowmaking pond', tiers: ['Small pond', 'Snowmaking pond', 'Mountain reservoir'], note: 'Water for snow guns. Turn the guns on run by run', cost: 60000, run: 150, r: 30, water: 3000, bare: true, worth: 0 },
   shed: { group: 'crew', name: 'Snowcat shed', tiers: ['Snowcat shed', 'Snowcat garage', 'Grooming center'], note: 'Snowcats are bought separately', cost: 15000, run: 250, r: 15, bays: 3, reach: 500, worth: 1 },
   patrol: { group: 'crew', name: 'Patrol hut', tiers: ['Patrol post', 'Patrol hut', 'Patrol station'], note: 'Patrollers reach injured guests nearby', cost: 20000, run: 900, r: 10, teams: 2, reach: 400, worth: 3 }
 };
@@ -106,10 +129,10 @@ export function spec(type, level) {
     if (d.site) return level > 2 ? { ...d, level, name: d.name } : { ...d, level, name: d.name, cost: d.cost * BUILT[level - 1], run: 0, worth: 0, beds: 0, trains: 0 };
     const k = STEPS[level - fullLevel(type) + 1], out = { ...d, name: d.tiers[level - 1], level, size: k.size };
     for (const f of ['cost', 'run', 'worth', 'reach']) if (d[f]) out[f] = d[f] * k[f];
-    for (const f of ['seats', 'rack', 'beds', 'cars', 'lessons', 'rentals', 'bays', 'teams', 'fans', 'play', 'eve', 'sales', 'mend']) if (d[f]) out[f] = Math.min(Math.round(d[f] * k.size), f === 'bays' ? 5 : Infinity);
+    for (const f of ['seats', 'rack', 'beds', 'cars', 'lessons', 'rentals', 'bays', 'teams', 'fans', 'play', 'eve', 'sales', 'mend', 'water']) if (d[f]) out[f] = Math.min(Math.round(d[f] * k.size), f === 'bays' ? 5 : Infinity);
     if (d.cheer) out.cheer = d.cheer * (0.6 + 0.4 * level);
     if (d.draw) out.draw = d.draw * k.size;
-    out.stage = level > 2 && !d.bare ? (d.stage || 0) + 1 : d.stage || 0;
+    out.stage = level > 2 && (!d.bare || type === 'pond') ? (d.stage || 0) + 1 : d.stage || 0;
     return out;
   })();
 }

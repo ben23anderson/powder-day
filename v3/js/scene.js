@@ -1,9 +1,10 @@
 // The picture: renderer, sky, sun, the snow surface, the forest and falling snow.
 import * as T from '../vendor/three.js';
-import { bumpSize } from './runs.js';
+import { bumpSize, wild } from './runs.js';
 import { cameraControls } from './camera.js';
 import { terrain, land, lineAt, SIZE, N, CELL, HALF, V, FAR_CELL, heightAt, gradeAt, shape, noise, rng, clamp, lerp, smooth, grip, share } from './terrain.js';
 import { outBy } from './areas.js';
+import { stepDetail } from './detail.js';
 
 const MAP = 1440;                    // the surface texture is this many pixels square, 2.5 m each
 
@@ -119,7 +120,7 @@ export function updateSky(hour, cloud, snowing, seconds, dt) {
   view.shadowAge += dt;
   if (view.shadowAge > (view.idle ? 90 : 0.3)) {
     view.shadowAge = 0;
-    detailForest();
+    detailForest(); stepDetail();
     const reach = clamp(camera.position.distanceTo(controls.target) * 0.95, 160, 1500), cam = sun.shadow.camera;
     sun.target.position.copy(controls.target);
     sun.position.copy(controls.target).addScaledVector(dir, 3500);
@@ -168,8 +169,8 @@ function snowMaterial(surface) {
         float n1=fbm(vW.xz*.018),n2=fbm(vW.xz*.11),steep=1.-up.y;
         float run=smoothstep(.2,.55,gRun+(n2-.5)*.25);
         gRock=smoothstep(.235,.34,steep+(n1-.5)*.2+(n2-.5)*.13-uFresh*.035)*(1.-run);
-        vec3 snow=mix(vec3(.66,.74,.85),vec3(.82,.87,.94),n1*1.1);
-        snow*=1.-clamp(vAux.x,0.,1.)*.38;snow+=clamp(-vAux.x,0.,1.)*.10;
+        vec3 snow=mix(vec3(.80,.87,.95),vec3(.93,.96,1.),n1*1.1);
+        snow*=1.-clamp(vAux.x,0.,1.)*.32;snow+=clamp(-vAux.x,0.,1.)*.10;
         float strata=sin(vW.y*.42+n1*9.+vW.x*.02)*.5+.5;
         vec3 rock=mix(vec3(.17,.165,.17),vec3(.33,.30,.275),strata*.55+n2*.5);
         rock=mix(rock,snow,smoothstep(.45,.62,fbm(vec2(vW.x*.035+vW.z*.02,vW.y*.05)+n1*2.))*.8);
@@ -282,7 +283,7 @@ export function refreshGround() {
 
 // Paint what lies on the ground. Channels: run (1 groomed, 0.8 not, 1.2 to 2.5 for moguls by size), metres across the run, village paving, asphalt.
 const UNSEEN = 1e9;
-export function paintSurface(trails, plazas, roads, paths, areas = []) {
+export function paintSurface(trails, plazas, roads, paths, areas = [], worn = []) {
   const { data, tex } = view.surface, px = SIZE / MAP, W = MAP, half = T.DataUtils.toHalfFloat;
   data.fill(0);
   const dist = view.dist ||= new Float32Array(W * MAP);
@@ -314,7 +315,7 @@ export function paintSurface(trails, plazas, roads, paths, areas = []) {
     if (on > cover[c]) { kind[c] = 0.88; cover[c] = on; held[c] = 0.15; data[c * 4] = half(0.88 * on); }
   }
   for (const t of trails) {
-    const top = t.style === 'mogul' ? 1.2 + bumpSize(t) : t.smooth ? 1 : 0.8, reach = t.width / 2 + 3, spots = [];
+    const top = t.style === 'mogul' ? 1.2 + bumpSize(t) : wild(t) ? 0.37 : t.smooth ? 1 : 0.8, reach = t.width / 2 + 3, spots = [];
     strip(t.line, reach, (k, d, side, s, first) => { if (first) spots.push(k / 4); sides[k / 4] = side; along[k / 4] = s; });
     // Where runs meet, the snow changes from one to the other gradually, and the cat tracks fade out along the join.
     for (const c of spots) {
@@ -328,7 +329,7 @@ export function paintSurface(trails, plazas, roads, paths, areas = []) {
   }
   for (const r of roads) strip(r.line, r.width / 2 + 2, (k, d) => { data[k + 3] = Math.max(data[k + 3], half(1 - smooth(r.width / 2 - 1, r.width / 2 + 2, d))); });
   // Paths share the paving channel, at up to 2, so they still show where they cross the plaza.
-  const lane = (p) => strip(p.line, p.width / 2 + 2, (k, d) => { data[k + 2] = Math.max(data[k + 2], half(2 * (1 - smooth(p.width / 2 - 1, p.width / 2 + 2, d)))); });
+  const lane = (p) => strip(p.line, p.width / 2 + 2, (k, d) => { data[k + 2] = Math.max(data[k + 2], half((p.deep || 2) * (1 - smooth(p.width / 2 - 1, p.width / 2 + 2, d)))); });
   for (const p of plazas) for (let j = 0; j < MAP; j++) {
     const z = (j + 0.5) * px - HALF;
     if (Math.abs(z - p.z) > p.r * 1.25) continue;
@@ -340,6 +341,7 @@ export function paintSurface(trails, plazas, roads, paths, areas = []) {
     }
   }
   paths.forEach(lane);
+  for (const [x, z, n] of worn) lane({ line: [[x - 2.5, z], [x + 2.5, z]], width: 5, deep: n * 0.4 });
   tex.needsUpdate = true;
 }
 

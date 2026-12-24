@@ -4,7 +4,7 @@
 import * as T from '../vendor/three.js';
 import { land, peakAt, lineAt, heightAt, curve, trailProfile, clamp, lerp } from './terrain.js';
 import { view, pickGround, plantForest, treeSpot, TREE_CELL } from './scene.js';
-import { state, save, steepest, JOIN, REACH, MEET, liftTopNear, liftsNear, liftPrice, ropeLine, ropeLength, onTrail, mine } from './resort.js';
+import { state, save, steepest, JOIN, GATE, REACH, MEET, liftTopNear, liftsNear, liftPrice, ropeLine, ropeLength, onTrail, mine } from './resort.js';
 import { areaAt, areaPrice, areaProblem, outline, sizeOf, together } from './areas.js';
 import { pathSnap, pathProblem } from './paths.js';
 import { sendAway } from './skiers.js';
@@ -12,24 +12,26 @@ import { CAT, LIGHTS } from './ops.js';
 import { LIFTS, BUILDINGS, LEVELS, specOf } from './data.js';
 import { RUNS, ratingOf } from './runs.js';
 import { fencePrice, fenceProblem, fenceLength, fenceModel, along } from './fences.js';
+import { GUNS } from './weather.js';
 import { ribbon, ring, wipe } from './draw.js';
 import { drawPark, featPrice, featSpot, settleFeat, span } from './park.js';
 import { $, ui, money, toast, drawTray } from './ui.js';
 
 // ------------------------------------------------------------ what things are worth
 export const trailPrice = (line, width, style = 'open') => line.length * 6 * width * RUNS[style].cost;
+export const gunPrice = (line) => line.length * 6 * GUNS;
 export const lightPrice = (line) => line.length * 6 * LIGHTS.perM;
 /** @private */
 function worth() {
   return state.lifts.reduce((n, l) => n + liftPrice(l), 0)
-    + state.trails.reduce((n, t) => n + trailPrice(curve(t.pts), t.width, t.style) + (t.lit ? lightPrice(curve(t.pts)) : 0) + (t.feats || []).reduce((c, f) => c + featPrice(f), 0), 0)
+    + state.trails.reduce((n, t) => n + trailPrice(curve(t.pts), t.width, t.style) + (t.lit ? lightPrice(curve(t.pts)) : 0) + (t.guns ? gunPrice(curve(t.pts)) : 0) + (t.feats || []).reduce((c, f) => c + featPrice(f), 0), 0)
     + state.buildings.reduce((n, b) => n + specOf(b).cost + (b.cats || 0) * CAT.cost, 0)
     + state.areas.reduce((n, a) => n + areaPrice(a.pts), 0)
     + state.fences.reduce((n, f) => n + fencePrice(f), 0);
 }
 
 // ------------------------------------------------------------ undo
-const KEEP = { lifts: ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'mid', 'open', 'event'], trails: ['name', 'width', 'groom', 'lit', 'open', 'pts', 'feats', 'style', 'hosts', 'event'], buildings: ['type', 'x', 'z', 'rot', 'id', 'cats', 'level', 'style', 'due'], fences: ['type', 'pts'], areas: ['kind', 'name', 'pts'], kept: ['pts', 'width', 'ends'] };
+const KEEP = { lifts: ['name', 'type', 'x0', 'z0', 'x1', 'z1', 'mid', 'open', 'event', 'bubble', 'heat', 'loader', 'paint'], trails: ['name', 'width', 'groom', 'lit', 'open', 'pts', 'feats', 'style', 'hosts', 'event', 'first', 'guns'], buildings: ['type', 'x', 'z', 'rot', 'id', 'cats', 'level', 'style', 'due'], fences: ['type', 'pts'], areas: ['kind', 'name', 'pts'], kept: ['pts', 'width', 'ends'] };
 export const past = { undo: [], redo: [] };
 /** @private */
 const copy = (o, fields) => structuredClone(Object.fromEntries(fields.map((f) => [f, o[f]])));
@@ -123,6 +125,7 @@ export function liftProblem(a, b, type, mid) {
   const def = LIFTS[type], long = Math.hypot(a.x - b.x, a.z - b.z), rise = Math.abs(heightAt(a.x, a.z) - heightAt(b.x, b.z)), away = notMine(a.x, a.z) || notMine(b.x, b.z);
   if (away) return away;
   if (def.surface) return long < 50 ? 'Too short to be worth a lift.' : long > def.max ? `Too long. A ${def.name.toLowerCase()} can only reach ${Math.round(def.max * 3.281)} ft.` : rise < 4 ? 'That’s almost flat. Reach higher.' : '';
+  if (def.link) return long < 120 ? 'Too short to be worth a lift.' : '';
   if (long < 150) return 'Too short to be worth a lift.';
   if (rise < 25) return 'That’s almost flat. Reach higher.';
   const [p, m, q] = ropeLine({ type, x0: a.x, z0: a.z, x1: b.x, z1: b.z, mid });
@@ -133,8 +136,8 @@ export function liftProblem(a, b, type, mid) {
 }
 // How a line of points would ski: its rating, price, and whether people can get down it.
 export function trailFacts(pts, width, self, style = self?.style) {
-  const line = curve(pts), y = trailProfile(line), steep = steepest(line, y), a = pts[0], b = pts[pts.length - 1], level = ratingOf(steep, style);
-  const joined = liftsNear(...b).length || onTrail(...b, self) || liftTopNear(...b), fed = liftTopNear(...a) || onTrail(...a, self);
+  const line = curve(pts), y = RUNS[style || 'open'].wild ? line.map((p) => heightAt(...p)) : trailProfile(line), steep = steepest(line, y), a = pts[0], b = pts[pts.length - 1], level = ratingOf(steep, style);
+  const joined = liftsNear(...b).length || onTrail(...b, self) || liftTopNear(...b), fed = liftTopNear(...a, style === 'hike' ? GATE : JOIN) || onTrail(...a, self);
   return { line, y, level, style, price: trailPrice(line, width, style), bad: pts.map((p) => notMine(...p)).find(Boolean) || (heightAt(...a) < heightAt(...b) + 8 ? 'Trails have to run downhill.' : ''),
     text: `${LEVELS[level].sign} ${LEVELS[level].name}, ${Math.round(steep * 100)}% at its steepest.${!fed ? ' It doesn’t start at a lift yet.' : !joined ? ' It doesn’t reach a lift yet.' : ''}` };
 }

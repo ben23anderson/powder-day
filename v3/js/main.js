@@ -6,6 +6,7 @@ import { skierMesh, skiMesh, catModel, eventModel, windows, glow } from './model
 import { rideTrack } from './coaster.js';
 import { overhaul, replace, wornOut, nameOf } from './upkeep.js';
 import { fenceProblem, fenceLength, fencePrice, fenceModel, runFences, along as fenceSpots } from './fences.js';
+import { kitLight } from './kit.js';
 import { buildingModel, STYLES } from './buildings.js';
 import { state, loadSaved, save, rebuild, buyPeak, peakPrice, openTrails, onTrail, leadsOn, ropeLine, liftPrice, JOIN } from './resort.js';
 import { AREAS, LANES, areaPrice, areaProblem, inside, outline } from './areas.js';
@@ -51,7 +52,7 @@ function frame() {
   view.cloud = cloud;
   const night = updateSky(state.hour, cloud, state.weather === 'snow', clock, dt);
   windowPower = night * 2.4 + 0.02;
-  windows.emissiveIntensity = windowPower;
+  windows.emissiveIntensity = windowPower; kitLight(night);
   glow.opacity = night * 0.36 * ((nightOn() || state.event?.night) && !state.night ? 1 : 0.25);
   drawCrowd(skiers, skis, ui.lens === 'mood');
   if (!state.night) showDayCats();
@@ -791,7 +792,7 @@ const act = {
   styles() { ui.styles = !ui.styles; drawTray(); },
   style(v) { const b = ui.pick.item; change(`restyle the ${specOf(b).name.toLowerCase()}`, () => { b.style = v; }); },
   styleAll() {
-    const v = ui.pick.item.style || 'alpine';
+    const v = ui.pick.item.style || 'park';
     state.style = v;
     change('restyle every building', () => { for (const b of state.buildings) b.style = v; });
     toast(`Everything is ${STYLES[v].name} now, and new buildings will match.`);

@@ -3,7 +3,7 @@
 import { state } from './resort.js';
 import { terrain, heightAt } from './terrain.js';
 
-export const AREAS = { peak: { name: 'Peak area', note: 'Runs can leave from anywhere in it' }, base: { name: 'Base area', note: 'Runs can arrive anywhere in it' } };
+export const AREAS = { peak: { name: 'Peak area', note: 'Runs can leave from anywhere in it' }, base: { name: 'Base area', note: 'Runs can arrive anywhere in it' }, learn: { name: 'Learning area', note: 'Put a carpet inside. First-timers learn here and come back' } };
 export const LANES = { 3.6: { name: 'Footpath', note: 'A quiet way through' }, 6: { name: 'Lane', note: 'Room for skis and strollers' }, 9: { name: 'Main street', note: 'The heart of a village' } };
 const PER = 1, EDGE = 12, STEEPEST = 20, LEAST = 400, MOST = 90000;   // dollars a square metre, how far past the edge still counts, the deepest cut in metres, and sizes in square metres
 
@@ -37,6 +37,7 @@ export function outBy(line, x, z) {
 /** @private */
 const holds = (a, x, z) => x > a.box[0] - EDGE && x < a.box[2] + EDGE && z > a.box[1] - EDGE && z < a.box[3] + EDGE && outBy(a.line, x, z) < EDGE;
 export const areaAt = (x, z) => state.areas.find((a) => a.line && holds(a, x, z));
+export const learning = (x, z) => state.areas.some((a) => a.kind === 'learn' && a.line && holds(a, x, z));
 // Whether one area joins two spots.
 export const together = (ax, az, bx, bz) => state.areas.some((a) => a.line && holds(a, ax, az) && holds(a, bx, bz));
 

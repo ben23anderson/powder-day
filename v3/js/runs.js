@@ -1,15 +1,23 @@
-// Kinds of run. An open run can be groomed flat, a mogul run grows bumps as people ski it, and a glade keeps some of its trees.
+// Kinds of run. An open run can be groomed flat, a mogul run grows bumps as people ski it, a glade keeps some of its trees, and bowls, chutes and hike-to runs are left wild.
 import { clamp, lerp, rng } from './terrain.js';
 import { rate, state } from './resort.js';
 
-// `step` is how much harder it skis than the same slope groomed, `cost` its price beside an open run's.
+// `step` is how much harder it skis than the same slope groomed, `least` the easiest rating it can have, and `cost` its price beside an open run's.
+// `wild` runs follow the mountain as it is, with no earth moved and no snowcats. `widths` are the choices, middle one first.
 export const RUNS = {
-  open: { name: 'Open run', note: 'Can be groomed', step: 0, cost: 1, pace: 1 },
-  mogul: { name: 'Moguls', note: 'Bumps build up', step: 1, cost: 1, pace: 0.68 },
-  glade: { name: 'Glade', note: 'Some trees stay', step: 1, cost: 0.5, pace: 0.75 }
+  open: { name: 'Groomed run', note: 'Smooth, for everyone', step: 0, least: 0, cost: 1, pace: 1, widths: [[36, 'Standard'], [26, 'Narrow'], [48, 'Boulevard']], grade: 0.24 },
+  mogul: { name: 'Moguls', note: 'Bumps build up', step: 1, least: 1, cost: 1, pace: 0.68, widths: [[36, 'Standard'], [26, 'Narrow'], [48, 'Wide']], grade: 0.38 },
+  glade: { name: 'Glade', note: 'Some trees stay', step: 1, least: 1, cost: 0.5, pace: 0.75, widths: [[36, 'Standard'], [26, 'Narrow'], [60, 'Wide']], grade: 0.34 },
+  bowl: { name: 'Bowl', note: 'Wide open and deep in powder', step: 1, least: 1, cost: 0.2, pace: 0.9, wild: true, widths: [[80, 'Wide'], [60, 'Standard'], [120, 'Whole bowl']], grade: 0.42 },
+  chute: { name: 'Chute', note: 'Steep and tight, between rocks', step: 1, least: 2, cost: 0.5, pace: 0.8, wild: true, widths: [[18, 'Standard'], [12, 'Tight'], [24, 'Wide']], grade: 0.8 },
+  hike: { name: 'Hike-to', note: 'Climb from a lift to untracked snow', step: 1, least: 2, cost: 0.15, pace: 0.85, wild: true, widths: [[44, 'Standard'], [30, 'Narrow'], [70, 'Wide']], grade: 0.45 },
+  road: { name: 'Cat road', note: 'A gentle way across to other runs', step: 0, least: 0, cost: 1.4, pace: 0.75, widths: [[12, 'Standard'], [9, 'Narrow'], [16, 'Wide']], grade: 0.09 }
 };
+export const wild = (t) => !!RUNS[t.style || 'open'].wild;
+// Whether snowcats smooth it flat.
+export const flat = (t) => !t.style || t.style === 'road';
 export const runOf = (t) => RUNS[t.style || 'open'];
-export const ratingOf = (steep, style) => Math.min(3, rate(steep) + RUNS[style || 'open'].step);
+export const ratingOf = (steep, style) => clamp(rate(steep) + RUNS[style || 'open'].step, RUNS[style || 'open'].least, 3);
 
 // ------------------------------------------------------------ wear and moguls
 const HUGE = 1;                      // wear where good bumps turn into walls
@@ -23,11 +31,11 @@ export const trimmed = (t) => (t.style === 'mogul' ? TRIM * t.length * t.width /
 export const bumpWord = (t) => (wearOf(t) > HUGE ? 'Bumps too big' : wearOf(t) > 0.2 ? 'Good bumps' : 'Bumps still forming');
 // What a night leaves of the day's wear. Nothing smooths moguls but a snowcat, and trees shelter the snow in a glade.
 export function overnight(t, snowing) {
-  const keep = { mogul: [0.85, 1], glade: [0.3, 0.7] }[t.style] || [0.5, 0.8];
-  return (t.passes || 0) * keep[snowing ? 0 : 1];
+  const keep = { mogul: [0.85, 1], glade: [0.3, 0.7], bowl: [0.2, 0.7], chute: [0.2, 0.7], hike: [0.1, 0.6] }[t.style] || [0.5, 0.8];
+  return (t.passes || 0) * keep[snowing ? 0 : 1] * (1 + 0.15 * (t.sun || 0)) * (t.made > 6 ? 0.6 : 1);
 }
 // Whether what is left would put guests off in the morning.
-export const roughAt = (t, passes) => wearOf(t, passes) > (t.style === 'mogul' ? HUGE : t.style === 'glade' ? 0.55 : 0.3);
+export const roughAt = (t, passes) => wearOf(t, passes) > (t.style === 'mogul' ? HUGE : t.style === 'glade' || wild(t) ? 0.55 : 0.3);
 // The height of the bumps under a skier, -1 to 1. The snow shader draws the same ones.
 export const bumpAt = (x, z) => Math.sin(x * 0.9) * Math.sin(z * 0.9);
 

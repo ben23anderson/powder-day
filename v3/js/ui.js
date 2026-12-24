@@ -286,7 +286,7 @@ function tiersHtml(b) {
 }
 /** @private */
 function stylesHtml(b) {
-  return `<div class="kinds slim">${Object.entries(STYLES).map(([k, s]) => `<button data-do="style" data-v="${k}" class="${k === (b.style || 'alpine') ? 'on' : ''}"><i class="dot" style="background:${s.swatch}"></i>${s.name}<small>${s.note}</small></button>`).join('')}</div>`;
+  return `<div class="kinds slim">${Object.entries(STYLES).map(([k, s]) => `<button data-do="style" data-v="${k}" class="${k === (b.style || 'park') ? 'on' : ''}"><i class="dot" style="background:${s.swatch}"></i>${s.name}<small>${s.note}</small></button>`).join('')}</div>`;
 }
 
 /** @private Which runs and lifts bring guests to a food stop. */
@@ -357,7 +357,7 @@ function pickHtml({ kind, item }) {
     acts.push(...careActs(item));
     acts.push('<button data-do="turn" data-v="1">Turn left</button>', '<button data-do="turn" data-v="-1">Turn right</button>');
     chips = ui.styles ? stylesHtml(item) : tiersHtml(item);
-    if (!b.bare) acts.push(`<button data-do="styles" class="${ui.styles ? 'on' : ''}" aria-expanded="${!!ui.styles}">${ui.styles ? 'Show levels' : `Style: ${STYLES[item.style || 'alpine'].name}`}</button>`);
+    if (!b.bare) acts.push(`<button data-do="styles" class="${ui.styles ? 'on' : ''}" aria-expanded="${!!ui.styles}">${ui.styles ? 'Show levels' : `Style: ${STYLES[item.style || 'park'].name}`}</button>`);
     if (ui.styles) acts.splice(0, acts.length - 1, '<button data-do="styleAll">Use on every building</button>');
   } else {
     facts = kind === 'lifts' ? `${lineText(item)[0].toUpperCase() + lineText(item).slice(1)}. ${feet(item.len)} long, ${feet(item.drop)} of vertical.${shapeText(item)}${midText(item)}${leadsOn(item) ? '' : ' Nobody will ride it until an open run passes its top and leads back to a lift.'}${item.event ? ` Kept for the ${EVENTS[planned()?.key]?.name || 'event'}: guests can’t ride while it’s on.` : ''}`

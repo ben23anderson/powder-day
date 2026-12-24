@@ -10,6 +10,8 @@ import { CAT, LIGHTS, catCount, groomTonight, nightOn, nightShare, closing, patr
 import { hosted, bookedOn, EVENTS, openEvent, closeEvent, forecastTrouble, startTrouble, perk, medal } from './events.js';
 import { mendTonight, wearDay, broken, charm } from './upkeep.js';
 import { condition } from './lenses.js';
+import { gunBill, makeSnow, rollWeather, openMountain, steepGround } from './weather.js';
+import { fadeWorn, wantedPath } from './paths.js';
 import { overnight, roughAt, trimmed } from './runs.js';
 import { clamp, rng } from './terrain.js';
 
@@ -29,7 +31,10 @@ function worthOf() {
   for (const l of state.lifts) if (l.open) worth += LIFTS[l.type].worth;
   for (const t of openTrails()) worth += (2 + (t.smooth ? 0.8 : 0) + (t.lit ? 1 : 0)) * (condition(t) === 3 ? 0.5 : 1) * Math.min(1, t.length / 600) + t.length / 900;
   worth += Math.max(0, ...openTrails().map((t) => (t.park ? t.park.score / 9 : 0)));
-  for (const k of ['glade', 'mogul']) if (openTrails().some((t) => t.style === k)) worth += 1.5;      // something for everyone
+  for (const k of ['glade', 'mogul', 'bowl', 'chute', 'hike']) if (openTrails().some((t) => t.style === k)) worth += 1.5;      // something for everyone
+  // Named bowls and chutes are what people travel for, and so is every peak you open.
+  worth += 3 * new Set(openTrails().map((t) => t.sig).filter(Boolean)).size + 5 * Math.max(0, peaksOpen() - 1);
+  for (const l of state.lifts) if (l.open) worth += (l.bubble ? 1 : 0) + (l.heat ? 1 : 0);
   // A second lodge or hotel adds less than the first.
   const seen = {};
   for (const b of state.buildings.map((q) => { const d = specOf(q); return { ...d, worth: d.worth * charm(q) }; }).sort((p, q) => q.worth - p.worth)) { seen[b.tiers[0]] = (seen[b.tiers[0]] || 0) + 1; worth += b.worth / seen[b.tiers[0]]; }
@@ -61,9 +66,12 @@ export function demand(weather = state.weather, date = state.date) {
   const show = bookedOn(state.season.day + Math.round((date - state.date) / 864e5));
   const sky = { clear: 1.05, cloud: 0.95, snow: 1.1 }[weather], weekend = [0, 6].includes(date.getDay()) ? 1.25 : 1;
   const dome = built('garden') && (weather !== 'clear' || weekend === 1) ? 1.15 : 1;
-  const want = STAGES[state.stage].market * worthOf() * (0.35 + state.reputation / 100) * pull * sky * weekend * dome * (1 - 0.25 * wornShare()) * clamp(openTrails().length / 3, 0, 1) * (weekend > 1 ? 1 + 0.15 * perk('crowd') : 1) * (show && !show.off ? EVENTS[show.key].crowd : 1);
-  return Math.round(Math.min(want, roomFor() * (show && !show.off ? EVENTS[show.key].crowd : 1), FLEET * FIG) / FIG) * FIG;
+  const want = STAGES[state.stage].market * worthOf() * (0.35 + state.reputation / 100) * pull * sky * weekend * dome * (1 - 0.25 * wornShare()) * clamp(openTrails().length / 3, 0, 1) * (1 + (state.regulars || 0)) * (state.storm && date === state.date && openTrails().some(steepGround) ? 1.12 : 1) * (weekend > 1 ? 1 + 0.15 * perk('crowd') : 1) * (show && !show.off ? EVENTS[show.key].crowd : 1);
+  return Math.round(Math.min(want + passGuests(), roomFor() * (show && !show.off ? EVENTS[show.key].crowd : 1), FLEET * FIG) / FIG) * FIG;
 }
+// Season pass holders come whatever the weather, and have paid for their rides already.
+export const passGuests = () => (state.pass ? state.pass.sold * 0.22 : 0);
+export const passShare = () => (state.pass ? Math.min(0.4, passGuests() / Math.max(1, state.expected)) : 0);
 // A finished landmark gives its bonus for good.
 export const built = (type) => state.buildings.some((b) => b.type === type && b.level > 2 && !b.due);
 export const landmarks = () => state.buildings.filter((b) => BUILDINGS[b.type].site && b.level > 2 && !b.due).length;
@@ -83,13 +91,13 @@ export function openDay() {
   openEvent();
   const skiers = demand() * (state.late || 1), most = Math.max(skiers, Math.min(roomFor(), FLEET * FIG)), extra = Math.min(families(skiers), most - skiers * 0.9);
   state.expected = Math.min(most, skiers + extra); state.strolling = extra / Math.max(1, state.expected); state.sold = state.markup;   // today's guests pay the rate they came for
-  for (const b of state.buildings) b.visits = 0;
+  for (const b of state.buildings) b.visits = b.parked = 0;
   state.arrived = 0; state.nightGuests = 0; state.hour = 8.5; state.night = false; state.stageUp = null;
   clearCrowd();
 }
 
-// Share of the day's guests who have arrived by an hour: a morning rush, then a trickle.
-const arrivedBy = (hour) => clamp(1 - Math.exp(-Math.max(0, hour - 8.5) * 1.05), 0, 1);
+// Share of the day's guests who have arrived by an hour: a morning rush, sharper on a powder day, then a trickle.
+const arrivedBy = (hour) => clamp(1 - Math.exp(-Math.max(0, hour - 8.5) * (state.storm ? 1.8 : 1.05)), 0, 1);
 
 export const PER_GUEST = 8;
 // Crews for the open lifts and the buildings, whoever turns up.
@@ -143,7 +151,7 @@ export function closeDay() {
   t.lights = lit * LIGHTS.run;
   t.claims = patrol.left * 2500;
   t.grooming = (t.midday || 0) + km * 500 + catCount() * CAT.run + openTrails().reduce((s, r) => s + r.feats.reduce((n, f) => n + featUpkeep(f), 0), 0);
-  t.snow = state.snowmaking ? 900 + openTrails().reduce((s, r) => s + r.length, 0) * 1.1 : 0;
+  t.snow = gunBill();
   t.interest = state.debt * 0.0012;
   t.rooms = rooms() * filled() * LODGING[state.stage] * (built('observatory') ? 1.25 : 1);
   t.evening = eveningOut();
@@ -155,6 +163,8 @@ export function closeDay() {
   const was = state.reputation;
   state.reputation = clamp(state.reputation + (shift < 0 && built('museum') ? shift / 2 : shift) + (show ? show.fame : 0), 5, 99);
   state.bestGuests = Math.max(state.bestGuests, guests); state.bestProfit = Math.max(state.bestProfit, profit);
+  // First-timers who learned somewhere kind come back, and bring friends.
+  state.regulars = clamp((state.regulars || 0) * 0.985 + crowd.learned * FIG / Math.max(400, guests) * 0.12, 0, 0.2);
   state.last = { ...t, groomed: km, hurt: patrol.hurt, left: patrol.left, reply: patrol.waits.length ? patrol.waits.reduce((a, b) => a + b, 0) / patrol.waits.length * DAY_SPEED * 60 : 0, nightGuests: Math.round(state.nightGuests), guests, profit, mood, was, wait: crowd.rides ? crowd.lineTime / crowd.rides * DAY_SPEED * 60 : 0, date: new Date(state.date) };
   raiseLandmarks();
   state.last.mended = mendTonight();
@@ -184,19 +194,22 @@ export function nextMorning() {
   // Overnight weather and what it does to the snow.
   if (state.weather === 'snow') { state.fresh = 5 + Math.round(rnd() * 6); state.base += state.fresh * 0.5; } else state.fresh = Math.max(0, state.fresh - 3);
   for (const t of state.trails) t.passes = t.smooth ? trimmed(t) : leftOver(t);
-  state.base = clamp(state.base - (state.weather === 'clear' ? 1.2 : 0.4) + (state.snowmaking ? 2 : 0), 8, 120);
+  state.base = clamp(state.base - (state.weather === 'clear' ? 1.2 : 0.4), 8, 120);
+  state.last.made = makeSnow().length;
   state.weather = state.tomorrow;
   state.tomorrow = ['clear', 'clear', 'cloud', 'snow', 'snow'][(rnd() * 5) | 0];
   state.date = new Date(state.date.getTime() + 864e5);
+  rollWeather(rnd); fadeWorn();
   state.dayNo++; state.season.day++;
-  startTrouble(); wearDay();
+  startTrouble(); openMountain(); wearDay();
   openDay();
 }
 
 // What moved the crowd's mood most today, strongest first: { good, topic, item, say, guests, fix }.
 const FIX = {
   line: (l) => (LIFTS[l.type].swift && state.stage ? 'Make it high-speed, add seats, or build another lift nearby.' : 'Build another lift nearby, or open more runs from other lifts.'),
-  seats: () => 'Build another lodge or restaurant close by.', learn: () => 'Run a magic carpet up a short, gentle slope near the base, with an easy trail beside it.', food: () => 'Put a lodge where runs end or a lift tops out, so guests pass it on their way. The Food view shows which runs are too far.',
+  seats: () => 'Build another lodge or restaurant close by.', learn: () => 'Draw a learning area on gentle ground near the square, and run a magic carpet inside it.',
+  path: () => 'Draw a path there. The worn line in the snow shows where feet are going.', far: () => 'Build a shuttle stop by the square, or a cabriolet from the lot to the village.', fast: () => 'Bend this run around the learning area.', merge: () => 'Move one run’s finish further along, or widen the one it joins.', food: () => 'Put a lodge where runs end or a lift tops out, so guests pass it on their way. The Food view shows which runs are too far.',
   rough: () => 'Buy a snowcat, or build a shed within reach. The grooming view shows what gets covered.', hurt: () => 'Put a patrol hut within reach of this run. Big park features need more than one.',
   hard: () => 'Give this lift an easier run down, or widen and bend this one so it’s gentler.', worn: (t) => t.style === 'glade' ? 'Close it for a while and let it snow. A snowcat can’t get between the trees.' : 'Select it and send a snowcat out at midday, make snow, or open another run to share the load.',
   idle: () => 'Build an ice rink or a tubing hill in the village for guests who don’t ski.',
@@ -206,6 +219,15 @@ const FIX = {
 export function reasons() {
   return Object.values(crowd.notes).filter((n) => Math.abs(n.felt) > 6 && n.guests > FIG).map((n) => ({ ...n, good: n.felt > 0, fix: n.felt < 0 && FIX[n.topic]?.(n.item) })).sort((a, b) => Math.abs(b.felt) - Math.abs(a.felt))
     .filter((n, i, all) => all.findIndex((m) => m.say === n.say) === i);   // the same words about two lifts read as a mistake
+}
+
+// The two or three things guests want most right now, with a few words for the screen.
+const ASK = { line: (n) => `Long line at ${n}`, seats: () => 'Nowhere to sit for lunch', learn: () => 'A place to learn', food: () => 'Food closer to the runs', rough: (n) => `${n} is rough`, hurt: (n) => `Faster patrol on ${n}`, hard: (n) => `${n} is too hard`, worn: (n) => `${n} is worn out`, idle: () => 'Something for non-skiers', bumps: (n) => `Bumps too big on ${n}`, packed: (n) => `${n} is packed`, walk: () => 'A closer ski rack', rack: () => 'More ski racks', crash: (n) => `Safer jumps on ${n}`, path: () => 'A path through the snow', far: () => 'A ride from the far lot', fast: () => 'Slower skiers near learners', merge: (n) => `${n} gets crowded` };
+export function asks() {
+  const list = reasons().filter((n) => !n.good && ASK[n.topic]).slice(0, 3).map((n) => ({ ...n, short: ASK[n.topic](n.item?.name || '') }));
+  const p = wantedPath();
+  if (p && !list.some((n) => n.topic === 'path')) { if (list.length > 2) list.pop(); list.push({ topic: 'path', short: ASK.path(), say: 'Guests are wading through the snow here.', guests: 0, item: { name: 'path', spot: p }, fix: FIX.path() }); }
+  return list;
 }
 
 export function goals() {
